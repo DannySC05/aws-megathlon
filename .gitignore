@@ -1,0 +1,32 @@
+# Dependencias y compilación
+node_modules/
+dist/
+coverage/
+.aws-sam/
+*.tsbuildinfo
+*.log
+
+# Configuración local y credenciales
+.env
+.env.*
+!.env.example
+.aws/
+credentials
+*.pem
+*.key
+samconfig.toml
+
+# Herramientas y sistema
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Datos de trabajo y evidencias locales
+data/raw/
+data/generated/
+artifacts/
+/Archivos contexto/
+/docs/
