@@ -19,7 +19,7 @@ interface Plan {
 const ACC: Record<string, { t: string; c: 'verde' | 'azul' | 'naranja' | 'gris' | 'rojo' }> = {
   RESTAURAR: { t: 'Restaurar', c: 'azul' }, RECREAR: { t: 'Recrear', c: 'verde' }, CONFLICTO: { t: 'Conflicto: no se sobrescribe', c: 'naranja' }, SIN_CAMBIOS: { t: 'Sin cambios', c: 'gris' }, SIN_FUENTE: { t: 'Sin fuente', c: 'rojo' },
 };
-const ESTADO_PLAN: Record<string, string> = { BORRADOR: 'Borrador', EN_EJECUCION: 'En ejecución', EXITO: 'Completado', FALLIDO: 'Fallido', PARCIAL: 'Parcial' };
+const ESTADO_PLAN: Record<string, string> = { BORRADOR: 'Borrador', EN_EJECUCION: 'En ejecución', EXITO: 'Completado', FALLO: 'Fallido', PARCIAL: 'Parcial' };
 
 function Cmp({ a }: { a: Accion }) {
   const campos = ['nombre', 'apellido', 'edad', 'pais', 'ciudad', 'regalo', 'cantidad', 'estado_entrega'];
@@ -81,7 +81,7 @@ export function Recuperacion() {
         <div className="mb-2 flex items-center"><h2 className="card-title !mb-0">Planes de recuperación</h2><button className="btn btn-primary ml-auto !min-h-0 !py-1" onClick={() => setNuevo(true)}>+ Nuevo plan</button></div>
         <p className="mb-3 text-xs text-slate-400">Un plan se prepara sin tocar los datos. Solo Santa aprueba una revisión exacta; la recuperación nunca se inicia sola.</p>
         {planes.error ? <ErrorBox error={planes.error} /> : !planes.data ? <Spinner /> : planes.data.length === 0 ? <Vacio texto="Aún no hay planes." /> : (
-          <ul className="space-y-1.5">{planes.data.map((x) => <li key={x.id}><button className={`w-full rounded-lg border p-2.5 text-left text-sm ${sel === x.id ? 'border-navidad-500 bg-navidad-500/10' : 'border-noche-600 hover:bg-noche-700/50'}`} onClick={() => setSel(x.id)}><div className="flex items-center justify-between"><span className="font-mono text-xs">{x.id}</span><Badge color={x.estado === 'EXITO' ? 'verde' : x.estado === 'EN_EJECUCION' ? 'amarillo' : x.estado === 'FALLIDO' ? 'rojo' : 'gris'}>{ESTADO_PLAN[x.estado] ?? x.estado}</Badge></div><p className="mt-1 text-xs text-slate-400">rev. {x.revision} · {fechaHora(x.creado_en)}</p></button></li>)}</ul>
+          <ul className="space-y-1.5">{planes.data.map((x) => <li key={x.id}><button className={`w-full rounded-lg border p-2.5 text-left text-sm ${sel === x.id ? 'border-navidad-500 bg-navidad-500/10' : 'border-noche-600 hover:bg-noche-700/50'}`} onClick={() => setSel(x.id)}><div className="flex items-center justify-between"><span className="font-mono text-xs">{x.id}</span><Badge color={x.estado === 'EXITO' ? 'verde' : x.estado === 'EN_EJECUCION' ? 'amarillo' : x.estado === 'FALLO' ? 'rojo' : 'gris'}>{ESTADO_PLAN[x.estado] ?? x.estado}</Badge></div><p className="mt-1 text-xs text-slate-400">rev. {x.revision} · {fechaHora(x.creado_en)}</p></button></li>)}</ul>
         )}
       </section>
 
@@ -90,7 +90,7 @@ export function Recuperacion() {
           <>
             <div className="card">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold">{p.id}</h2><Badge color={p.estado === 'EXITO' ? 'verde' : p.estado === 'EN_EJECUCION' ? 'amarillo' : p.estado === 'FALLIDO' ? 'rojo' : 'gris'}>{ESTADO_PLAN[p.estado] ?? p.estado}</Badge>
+                <h2 className="text-lg font-bold">{p.id}</h2><Badge color={p.estado === 'EXITO' ? 'verde' : p.estado === 'EN_EJECUCION' ? 'amarillo' : p.estado === 'FALLO' ? 'rojo' : 'gris'}>{ESTADO_PLAN[p.estado] ?? p.estado}</Badge>
                 <Badge color="azul">Revisión {p.revision}</Badge><Badge color="gris">Ref.: {p.referencia.tipo === 'CHECKPOINT' ? 'Lote validado' : 'Versión previa'}</Badge>
               </div>
               <p className="mt-1 break-all text-xs text-slate-400">Huella de la revisión: <span className="font-mono">{p.huella}</span></p>
