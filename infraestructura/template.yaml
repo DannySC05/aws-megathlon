@@ -1,0 +1,829 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  NORTH POLE Delivery Center (AWS Megathlon). Arquitectura serverless v5 en us-east-1:
+  Amplify Hosting, Cognito, API Gateway HTTP API, 6 Lambdas, 6 tablas DynamoDB, 2 buckets S3
+  (boveda con Object Lock), Step Functions y CloudWatch. Sin VPC, EC2 ni servicios fuera de alcance.
+
+Parameters:
+  Runtime:
+    Type: String
+    Default: nodejs22.x
+    AllowedValues: [nodejs22.x, nodejs24.x]
+    Description: Runtime de las Lambdas (debe coincidir con una version disponible en la cuenta).
+  CognitoDomainPrefix:
+    Type: String
+    Default: northpole-delivery
+    AllowedPattern: '^[a-z0-9-]{3,40}$'
+    Description: Prefijo del dominio de Cognito (no puede contener aws, amazon ni cognito). Se le agrega el id de cuenta.
+  BranchName:
+    Type: String
+    Default: main
+    Description: Rama de Amplify Hosting donde se publica la SPA.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+  UmbralEliminaciones:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    Description: Eliminaciones no autorizadas distintas que disparan un incidente ALTA.
+  VentanaSegundos:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: Ventana fija (segundos) de la regla de eliminaciones masivas.
+  BovedaRetencionDias:
+    Type: Number
+    Default: 7
+    MinValue: 1
+    Description: Retencion Object Lock (modo GOVERNANCE) de la boveda. Se mantiene corta para poder limpiar el entorno.
+
+Globals:
+  Function:
+    Runtime: !Ref Runtime
+    Architectures: [arm64]
+    MemorySize: 512
+    Timeout: 15
+    Environment:
+      Variables:
+        APP_ENV: aws
+        DATABASE_PROVIDER: dynamodb
+        STORAGE_PROVIDER: s3
+        TABLE_SOLICITUDES: !Ref TablaSolicitudes
+        TABLE_HISTORIAL: !Ref TablaHistorial
+        TABLE_INCIDENTES: !Ref TablaIncidentes
+        TABLE_PLANES: !Ref TablaPlanes
+        TABLE_APROBACIONES: !Ref TablaAprobaciones
+        TABLE_CONFIGURACION: !Ref TablaConfiguracion
+        BUCKET_BOVEDA: !Ref BucketBoveda
+        BUCKET_OPERATIVO: !Ref BucketOperativo
+        UMBRAL_ELIMINACIONES: !Ref UmbralEliminaciones
+        VENTANA_SEGUNDOS: !Ref VentanaSegundos
+
+Resources:
+  # ------------------------------------------------------------------ Datos
+  TablaSolicitudes:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      StreamSpecification: {StreamViewType: NEW_AND_OLD_IMAGES}
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      SSESpecification: {SSEEnabled: true}
+
+  TablaHistorial:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      PointInTimeRecoverySpecification: {PointInTimeRecoveryEnabled: true}
+      SSESpecification: {SSEEnabled: true}
+
+  TablaIncidentes:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      SSESpecification: {SSEEnabled: true}
+
+  TablaPlanes:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      SSESpecification: {SSEEnabled: true}
+
+  TablaAprobaciones:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      SSESpecification: {SSEEnabled: true}
+
+  TablaConfiguracion:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{AttributeName: pk, AttributeType: S}, {AttributeName: sk, AttributeType: S}]
+      KeySchema: [{AttributeName: pk, KeyType: HASH}, {AttributeName: sk, KeyType: RANGE}]
+      SSESpecification: {SSEEnabled: true}
+
+  BucketBoveda:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention: {Mode: GOVERNANCE, Days: !Ref BovedaRetencionDias}
+      VersioningConfiguration: {Status: Enabled}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+
+  BucketBovedaPolitica:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref BucketBoveda
+      PolicyDocument:
+        Statement:
+          - Sid: SoloTransporteSeguro
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt BucketBoveda.Arn, !Sub '${BucketBoveda.Arn}/*']
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+
+  BucketOperativo:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration: {Status: Enabled}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration: [{ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}}]
+      PublicAccessBlockConfiguration: {BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true}
+      LifecycleConfiguration:
+        Rules:
+          - {Id: versiones-antiguas, Status: Enabled, NoncurrentVersionExpiration: {NoncurrentDays: 30}}
+
+  # ------------------------------------------------------------------ Identidad
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub '${AWS::StackName}-usuarios'
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      MfaConfiguration: 'OFF'
+      Policies:
+        PasswordPolicy: {MinimumLength: 12, RequireLowercase: true, RequireUppercase: true, RequireNumbers: true, RequireSymbols: false, TemporaryPasswordValidityDays: 3}
+      AccountRecoverySetting:
+        RecoveryMechanisms: [{Name: verified_email, Priority: 1}]
+
+  GrupoSanta:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {UserPoolId: !Ref UserPool, GroupName: SANTA, Description: 'Administrador: aprueba, elimina, valida el lote y autoriza rescates', Precedence: 1}
+  GrupoSupervisor:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {UserPoolId: !Ref UserPool, GroupName: ELFO_SUPERVISOR, Description: 'Consulta, registra, edita y actualiza preparacion y entrega', Precedence: 2}
+  GrupoOperador:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: {UserPoolId: !Ref UserPool, GroupName: ELFO_OPERADOR, Description: 'Consulta y registra solicitudes', Precedence: 3}
+
+  UserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      UserPoolId: !Ref UserPool
+      Domain: !Sub '${CognitoDomainPrefix}-${AWS::AccountId}'
+
+  # Cliente PUBLICO (sin secreto) para una SPA: Authorization Code + PKCE.
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref UserPool
+      ClientName: !Sub '${AWS::StackName}-spa'
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      SupportedIdentityProviders: [COGNITO]
+      CallbackURLs: [!Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com/', 'http://localhost:5173/']
+      LogoutURLs: [!Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com/', 'http://localhost:5173/']
+      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 12
+      TokenValidityUnits: {AccessToken: minutes, IdToken: minutes, RefreshToken: hours}
+
+  # ------------------------------------------------------------------ Hosting
+  AmplifyApp:
+    Type: AWS::Amplify::App
+    Properties:
+      Name: !Sub '${AWS::StackName}-web'
+      Platform: WEB
+      CustomRules:
+        - Source: '</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>'
+          Target: /index.html
+          Status: '200'
+
+  AmplifyBranch:
+    Type: AWS::Amplify::Branch
+    Properties:
+      AppId: !GetAtt AmplifyApp.AppId
+      BranchName: !Ref BranchName
+      Stage: PRODUCTION
+      EnableAutoBuild: false
+
+  # ------------------------------------------------------------------ API
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Description: API REST /api/v1 del centro de operaciones
+      CorsConfiguration:
+        AllowOrigins: [!Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com', 'http://localhost:5173']
+        AllowHeaders: [authorization, content-type]
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        MaxAge: 600
+      DefaultRouteSettings: {ThrottlingBurstLimit: 50, ThrottlingRateLimit: 100}
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogs.Arn
+        Format: '{"ip":"$context.identity.sourceIp","ts":"$context.requestTime","metodo":"$context.httpMethod","ruta":"$context.path","estado":$context.status,"error":"$context.integrationErrorMessage","usuario":"$context.authorizer.claims.username"}'
+      Auth:
+        DefaultAuthorizer: CognitoJwt
+        Authorizers:
+          CognitoJwt:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+              audience: [!Ref UserPoolClient]
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: {RetentionInDays: !Ref LogRetentionDays}
+
+  # ------------------------------------------------------------------ Lambdas HTTP
+  OperacionesFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-operaciones'
+      Description: Consulta, registro, edicion y avance de entregas
+      CodeUri: build/operaciones/
+      Handler: index.handler
+      Role: !GetAtt OperacionesRol.Arn
+      Events:
+        GetMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/me
+            Method: GET
+        GetPermisos:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/permisos
+            Method: GET
+        GetSolicitudes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes
+            Method: GET
+        GetSolicitudesById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}
+            Method: GET
+        PostSolicitudes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes
+            Method: POST
+        PatchSolicitudesById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}
+            Method: PATCH
+        PostSolicitudesByIdEntrega:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}/entrega
+            Method: POST
+        GetModo:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/modo
+            Method: GET
+        GetDashboardOperacion:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/dashboard/operacion
+            Method: GET
+        GetMapaResumen:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/mapa/resumen
+            Method: GET
+
+  AdministracionFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-administracion'
+      Description: Aprobaciones, eliminaciones, modo seguro, lote y aprobacion de planes
+      CodeUri: build/administracion/
+      Handler: index.handler
+      Role: !GetAtt AdministracionRol.Arn
+      Environment:
+        Variables:
+          WORKFLOW_PROVIDER: stepfunctions
+          STATE_MACHINE_ARN: !Ref RescateSM
+      Events:
+        GetLoteResumen:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/lote/resumen
+            Method: GET
+        PostLoteValidar:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/lote/validar
+            Method: POST
+        PutModo:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/modo
+            Method: PUT
+        PostSolicitudesByIdDecision:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}/decision
+            Method: POST
+        PostSolicitudesByIdReabrir:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}/reabrir
+            Method: POST
+        DeleteSolicitudesById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/solicitudes/{id}
+            Method: DELETE
+        PostPlanesByIdAprobar:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes/{id}/aprobar
+            Method: POST
+
+  PlanesFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-planes'
+      Description: Incidentes, planes de recuperacion y consultas de proteccion
+      CodeUri: build/planes/
+      Handler: index.handler
+      Role: !GetAtt PlanesRol.Arn
+      Events:
+        GetIncidentes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/incidentes
+            Method: GET
+        GetIncidentesById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/incidentes/{id}
+            Method: GET
+        PostIncidentes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/incidentes
+            Method: POST
+        GetReferencias:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/referencias
+            Method: GET
+        PostPlanes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes
+            Method: POST
+        GetPlanes:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes
+            Method: GET
+        GetPlanesById:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes/{id}
+            Method: GET
+        PostPlanesByIdRevisiones:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes/{id}/revisiones
+            Method: POST
+        GetDashboardProteccion:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/dashboard/proteccion
+            Method: GET
+        GetLibroCambios:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/libro-cambios
+            Method: GET
+
+  VerificacionFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-verificacion'
+      Description: Verificacion y reporte del rescate; comprobacion de integridad
+      CodeUri: build/verificacion/
+      Handler: index.handler
+      Timeout: 60
+      Role: !GetAtt VerificacionRol.Arn
+      Events:
+        PostIntegridadComprobar:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/integridad/comprobar
+            Method: POST
+        GetPlanesByIdReporte:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/planes/{id}/reporte
+            Method: GET
+
+  # ------------------------------------------------------------------ Lambdas internas
+  CapturaFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-captura'
+      Description: Captura de cambios (DynamoDB Streams), evidencia y deteccion de incidentes
+      CodeUri: build/captura/
+      Handler: index.handler
+      Timeout: 60
+      Role: !GetAtt CapturaRol.Arn
+
+  RecuperacionFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-recuperacion'
+      Description: Aplica un plan aprobado (solo invocable por Step Functions)
+      CodeUri: build/recuperacion/
+      Handler: index.handler
+      Timeout: 300
+      Role: !GetAtt RecuperacionRol.Arn
+
+  # Streams ya activo en la tabla antes de cargar datos; reintentos acotados y destino de fallos en S3.
+  CapturaMapeo:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      FunctionName: !Ref CapturaFn
+      EventSourceArn: !GetAtt TablaSolicitudes.StreamArn
+      StartingPosition: TRIM_HORIZON
+      BatchSize: 25
+      MaximumBatchingWindowInSeconds: 0
+      ParallelizationFactor: 1
+      BisectBatchOnFunctionError: true
+      MaximumRetryAttempts: 5
+      MaximumRecordAgeInSeconds: 86400
+      FunctionResponseTypes: [ReportBatchItemFailures]
+      DestinationConfig:
+        OnFailure: {Destination: !GetAtt BucketOperativo.Arn}
+
+  # ------------------------------------------------------------------ Workflow
+  RescateSM:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub '${AWS::StackName}-rescate'
+      Type: STANDARD
+      Role: !GetAtt RescateSMRol.Arn
+      Logging:
+        Level: ERROR
+        IncludeExecutionData: false
+        Destinations:
+          - CloudWatchLogsLogGroup: {LogGroupArn: !GetAtt RescateLogs.Arn}
+      DefinitionSubstitutions:
+        RecuperacionArn: !GetAtt RecuperacionFn.Arn
+        VerificacionArn: !GetAtt VerificacionFn.Arn
+      Definition:
+        Comment: Aplicar plan aprobado, verificar contra la referencia y guardar el reporte
+        StartAt: Aplicar
+        States:
+          Aplicar:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${RecuperacionArn}
+              Payload: {'planId.$': '$.planId', 'revision.$': '$.revision'}
+            ResultSelector: {'planId.$': '$.Payload.planId', 'revision.$': '$.Payload.revision'}
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException, Lambda.TooManyRequestsException, States.TaskFailed]
+                IntervalSeconds: 5
+                MaxAttempts: 3
+                BackoffRate: 2
+            Next: Verificar
+          Verificar:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${VerificacionArn}
+              Payload: {etapa: verificar, 'planId.$': '$.planId', 'revision.$': '$.revision'}
+            ResultSelector: {'planId.$': '$.Payload.planId', 'revision.$': '$.Payload.revision'}
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException, Lambda.TooManyRequestsException, States.TaskFailed]
+                IntervalSeconds: 5
+                MaxAttempts: 3
+                BackoffRate: 2
+            Next: Reportar
+          Reportar:
+            Type: Task
+            Resource: arn:aws:states:::lambda:invoke
+            Parameters:
+              FunctionName: ${VerificacionArn}
+              Payload: {etapa: reportar, 'planId.$': '$.planId', 'revision.$': '$.revision'}
+            ResultSelector: {'reporte.$': '$.Payload.reporte'}
+            Retry:
+              - ErrorEquals: [Lambda.ServiceException, Lambda.AWSLambdaException, Lambda.SdkClientException, Lambda.TooManyRequestsException, States.TaskFailed]
+                IntervalSeconds: 5
+                MaxAttempts: 3
+                BackoffRate: 2
+            Catch:
+              - ErrorEquals: [States.ALL]
+                ResultPath: $.error_reporte
+                Next: Fin
+            Next: Fin
+          Fin:
+            Type: Succeed
+
+  RescateLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/vendedlogs/states/${AWS::StackName}-rescate'
+      RetentionInDays: !Ref LogRetentionDays
+
+  # ------------------------------------------------------------------ IAM (un rol por funcion, minimo privilegio)
+  # DynamoDB: TransactWriteItems no es una accion IAM; exige PutItem/DeleteItem/ConditionCheckItem por tabla.
+  OperacionesRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: &lambdaTrust
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: datos
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:Scan, dynamodb:ConditionCheckItem]
+                Resource: [!GetAtt TablaSolicitudes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan, dynamodb:ConditionCheckItem]
+                Resource: [!GetAtt TablaConfiguracion.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaHistorial.Arn, !GetAtt TablaAprobaciones.Arn]
+
+  AdministracionRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: *lambdaTrust
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: datos
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:DeleteItem, dynamodb:Query, dynamodb:Scan, dynamodb:ConditionCheckItem]
+                Resource: [!GetAtt TablaSolicitudes.Arn, !GetAtt TablaAprobaciones.Arn, !GetAtt TablaConfiguracion.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaHistorial.Arn, !GetAtt TablaPlanes.Arn]
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${BucketBoveda.Arn}/*']
+              - Effect: Allow
+                Action: [states:StartExecution]
+                Resource: [!Ref RescateSM]
+
+  PlanesRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: *lambdaTrust
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: datos
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaIncidentes.Arn, !GetAtt TablaPlanes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaSolicitudes.Arn, !GetAtt TablaHistorial.Arn, !GetAtt TablaAprobaciones.Arn, !GetAtt TablaConfiguracion.Arn]
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${BucketBoveda.Arn}/*']
+
+  VerificacionRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: *lambdaTrust
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: datos
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaPlanes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaSolicitudes.Arn, !GetAtt TablaHistorial.Arn, !GetAtt TablaAprobaciones.Arn, !GetAtt TablaConfiguracion.Arn]
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${BucketBoveda.Arn}/*']
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${BucketOperativo.Arn}/*']
+
+  RecuperacionRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: *lambdaTrust
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: datos
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaPlanes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:ConditionCheckItem]
+                Resource: [!GetAtt TablaSolicitudes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource: [!GetAtt TablaAprobaciones.Arn]
+
+  CapturaRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument: *lambdaTrust
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: captura
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:DescribeStream, dynamodb:GetRecords, dynamodb:GetShardIterator, dynamodb:ListStreams]
+                Resource: [!GetAtt TablaSolicitudes.StreamArn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaHistorial.Arn, !GetAtt TablaIncidentes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:Query]
+                Resource: [!GetAtt TablaAprobaciones.Arn]
+              - Effect: Allow
+                Action: [s3:PutObject]
+                Resource: [!Sub '${BucketBoveda.Arn}/*', !Sub '${BucketOperativo.Arn}/*']
+
+  RescateSMRol:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement: [{Effect: Allow, Principal: {Service: states.amazonaws.com}, Action: 'sts:AssumeRole'}]
+      Policies:
+        - PolicyName: invocar
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [lambda:InvokeFunction]
+                Resource: [!GetAtt RecuperacionFn.Arn, !GetAtt VerificacionFn.Arn]
+              - Effect: Allow
+                Action: [logs:CreateLogDelivery, logs:GetLogDelivery, logs:UpdateLogDelivery, logs:DeleteLogDelivery, logs:ListLogDeliveries, logs:PutResourcePolicy, logs:DescribeResourcePolicies, logs:DescribeLogGroups]
+                Resource: '*'
+
+  # ------------------------------------------------------------------ Observabilidad
+  AlarmaCapturaErrores:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: La Lambda de captura falla; la deteccion de incidentes puede estar retrasada.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{Name: FunctionName, Value: !Ref CapturaFn}]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  AlarmaCapturaRetraso:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Los eventos de Solicitudes tardan mas de 60 s en procesarse.
+      Namespace: AWS/Lambda
+      MetricName: IteratorAge
+      Dimensions: [{Name: FunctionName, Value: !Ref CapturaFn}]
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 60000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  AlarmaRescateFallido:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Una ejecucion de rescate termino en fallo.
+      Namespace: AWS/States
+      MetricName: ExecutionsFailed
+      Dimensions: [{Name: StateMachineArn, Value: !Ref RescateSM}]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  AlarmaApi5xx:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: La API devuelve errores 5xx.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions: [{Name: ApiId, Value: !Ref Api}]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  ApiUrl:
+    Description: Valor de VITE_API_URL
+    Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com/api/v1'
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Description: Valor de VITE_COGNITO_CLIENT_ID
+    Value: !Ref UserPoolClient
+  CognitoDomain:
+    Description: Valor de VITE_COGNITO_DOMAIN
+    Value: !Sub '${CognitoDomainPrefix}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com'
+  AmplifyAppId:
+    Value: !GetAtt AmplifyApp.AppId
+  AmplifyBranch:
+    Value: !Ref BranchName
+  FrontendUrl:
+    Value: !Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com'
+  TablaSolicitudes:
+    Value: !Ref TablaSolicitudes
+  TablaHistorial:
+    Value: !Ref TablaHistorial
+  TablaIncidentes:
+    Value: !Ref TablaIncidentes
+  TablaPlanes:
+    Value: !Ref TablaPlanes
+  TablaAprobaciones:
+    Value: !Ref TablaAprobaciones
+  TablaConfiguracion:
+    Value: !Ref TablaConfiguracion
+  BucketBoveda:
+    Value: !Ref BucketBoveda
+  BucketOperativo:
+    Value: !Ref BucketOperativo
+  MaquinaRescateArn:
+    Value: !Ref RescateSM
