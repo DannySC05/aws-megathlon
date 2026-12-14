@@ -29,4 +29,7 @@ data/raw/
 data/generated/
 artifacts/
 /Archivos contexto/
-/docs/
+# docs/ se versiona (entrega al jurado)
+
+# Datos locales de desarrollo (base y evidencias simuladas)
+data-local/
