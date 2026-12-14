@@ -33,3 +33,9 @@ artifacts/
 
 # Datos locales de desarrollo (base y evidencias simuladas)
 data-local/
+
+# Artefactos de despliegue
+infraestructura/build/
+infraestructura/packaged.yaml
+infraestructura/salidas.json
+.aws-sam/
