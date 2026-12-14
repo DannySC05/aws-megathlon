@@ -1,6 +1,7 @@
 import { AppError } from './domain/errors';
 import type { Usuario } from './domain/types';
 import type { Ctx } from './ports';
+import { matrizPermisos } from './domain/rules';
 import * as admin from './services/admin';
 import * as ops from './services/ops';
 import * as planes from './services/planes';
@@ -26,6 +27,7 @@ const TODOS = 'SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR';
 
 export const RUTAS: Ruta[] = [
   { metodo: 'GET', ruta: '/me', grupo: 'operaciones', resumen: 'Usuario y rol autenticados', roles: TODOS, handler: async (_c, u) => u },
+  { metodo: 'GET', ruta: '/permisos', grupo: 'operaciones', resumen: 'Matriz de roles y permisos', roles: TODOS, handler: async () => matrizPermisos() },
   { metodo: 'GET', ruta: '/solicitudes', grupo: 'operaciones', resumen: 'Listar solicitudes (filtros, orden y paginación)', roles: TODOS, handler: (c, u, r) => ops.listar(c, u, r.query as any) },
   { metodo: 'GET', ruta: '/solicitudes/:id', grupo: 'operaciones', resumen: 'Detalle con todos los campos e historial', roles: TODOS, handler: (c, u, r) => ops.detalle(c, u, r.params.id) },
   { metodo: 'POST', ruta: '/solicitudes', grupo: 'operaciones', resumen: 'Registrar una solicitud (entrega Pendiente, aprobación PENDIENTE)', roles: TODOS, handler: (c, u, r) => ops.crear(c, u, r.body) },
