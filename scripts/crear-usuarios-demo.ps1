@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Crea tres usuarios de demostracion en Cognito (Santa, Elfo Supervisor, Elfo Operador) y los agrega a sus grupos.
 .DESCRIPTION
