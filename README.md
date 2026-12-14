@@ -1,40 +1,84 @@
-# Santa en la nube · AWS Megathlon
+# NORTH POLE · Delivery Center — AWS Megathlon
 
-Aplicación para gestionar solicitudes de regalos y entregas, registrar cambios y recuperar solicitudes con la aprobación de Santa.
+Aplicación del taller de Santa para gestionar solicitudes de regalos y entregas, **registrar cada cambio**, **detectar sabotajes del Grinch** y **recuperar** los registros afectados únicamente con la aprobación de Santa.
 
-La base web incluye el dashboard y el centro de rescate de Santa con datos de ejemplo. La autenticación, la API y la plantilla de despliegue están pendientes.
+- **Dataset oficial:** `datos/dataset_navidad_2026.csv` (1.000 solicitudes · 1.188 unidades · 12 países · 44 ciudades).
+- **Autores:** Danny Cerda Icaza ([@DannySC05](https://github.com/DannySC05)) y Kenneth Salazar ([@Kennethsama2702](https://github.com/Kennethsama2702)).
+- **URL de la aplicación desplegada:** se genera al ejecutar el despliegue (`FrontendUrl` en `infraestructura/salidas.json`). *Este repositorio no contiene ninguna URL desplegada hasta que se ejecute `scripts/desplegar.ps1` con una cuenta AWS propia.*
 
-## Organización
+## Qué hace
 
-| Carpeta | Responsabilidad |
+| Rol (grupo de Cognito) | Puede |
 | --- | --- |
-| [frontend](frontend/) | SPA con React, Vite, TypeScript y Tailwind CSS para Amplify Hosting. |
-| [backend](backend/) | Funciones Lambda en Node.js 24 y TypeScript. |
-| [infraestructura](infraestructura/) | Recursos y permisos de AWS con SAM y CloudFormation en `us-east-1`. |
-| [scripts](scripts/) | Comprobaciones locales del entorno. |
+| **Santa** (`SANTA`) | Todo: aprobar/rechazar, eliminar con motivo, validar el lote inicial, activar el modo seguro, ver incidentes, preparar y aprobar recuperaciones. |
+| **Elfo Supervisor** (`ELFO_SUPERVISOR`) | Consultar, registrar, editar (solo entrega *Pendiente*) y avanzar la preparación/entrega. |
+| **Elfo Operador** (`ELFO_OPERADOR`) | Consultar y registrar solicitudes. |
 
-## Preparar el entorno
+Pantallas: Dashboard · Mapa mundial (globo 3D / 2D) · Solicitudes · Entregas · Centro de seguridad · Recuperación · Historial de cambios · Usuarios y permisos · Configuración.
 
-Instala Git, GitHub CLI, Node.js 24 con npm, AWS CLI y SAM CLI. Configura tu propia sesión de GitHub y tu perfil local de AWS. En PowerShell, sustituye `mi-perfil` por el nombre de ese perfil.
+Reglas clave: la lógica vive **solo en el backend** (la interfaz oculta botones, el servidor decide); cada cambio queda en un libro de cambios con evidencia en una bóveda S3 con *Object Lock*; una recuperación nunca arranca sola, aprueba Santa una **revisión exacta** (número + huella SHA-256) y nunca se sobrescribe un cambio legítimo posterior (se informa como conflicto).
+
+## Servicios de AWS utilizados
+
+| Servicio | Para qué |
+| --- | --- |
+| **AWS Amplify Hosting** | Publica la SPA React (despliegue manual por zip). |
+| **Amazon Cognito** | Usuarios y grupos; Hosted UI con *Authorization Code + PKCE* (cliente público, sin secreto). |
+| **Amazon API Gateway (HTTP API)** | API `/api/v1` con autorizador JWT de Cognito, CORS acotado y *throttling*. |
+| **AWS Lambda** (6) | `operaciones`, `administracion`, `planes`, `verificacion` (HTTP) · `captura` (stream) · `recuperacion` (workflow). Un rol IAM por función, mínimo privilegio. |
+| **Amazon DynamoDB** (6 tablas) | Solicitudes (Streams + PITR), Historial (PITR), Incidentes, Planes, Aprobaciones, Configuración. |
+| **Amazon S3** (2 buckets) | **Bóveda** (versionado + Object Lock GOVERNANCE) y **operativo** (reportes, integridad, destino de fallos del stream). |
+| **AWS Step Functions (Standard)** | Rescate: aplicar → verificar → reportar, con reintentos acotados y nombre de ejecución determinista. |
+| **Amazon CloudWatch** | Logs (retención configurable) y alarmas: errores/atraso de captura, rescate fallido, 5xx de la API. |
+| **AWS CloudFormation / SAM** | Toda la infraestructura como código en `infraestructura/template.yaml`. |
+
+Fuera de alcance a propósito: VPC, EC2, SNS, EventBridge Scheduler y recuperación automática por política.
+
+## Estructura
+
+| Carpeta | Contenido |
+| --- | --- |
+| [`frontend/`](frontend/) | SPA React 19 + Vite 7 + TypeScript + Tailwind. Sin SDK de AWS. |
+| [`backend/`](backend/) | Dominio, servicios, puertos/adaptadores (local y AWS), handlers Lambda, servidor local, pruebas. |
+| [`infraestructura/`](infraestructura/) | Plantilla SAM/CloudFormation (`us-east-1`). |
+| [`scripts/`](scripts/) | PowerShell: verificar entorno, desplegar, cargar datos, crear usuarios demo, publicar el front, simular sabotaje. |
+| [`datos/`](datos/) | CSV oficial. |
+| [`docs/`](docs/) | Análisis, arquitectura, modelo de datos, seguridad, despliegues, migración, pruebas, variables, API. |
+
+## Ejecutar en local (sin AWS)
 
 ```powershell
-git clone https://github.com/DannySC05/aws-megathlon.git
-cd aws-megathlon
-./scripts/verificar-entorno.ps1 -AwsProfile mi-perfil -Region us-east-1
+cd backend;  npm ci; npm run importar; npm run dev        # API en http://localhost:8787 (datos en backend/data-local, ignorado por git)
+cd ..\frontend; npm ci; npm run dev                         # http://localhost:5173 → entra como Santa, Supervisor u Operador
 ```
 
-La comprobación consulta la identidad de AWS sin modificar recursos. Los permisos de despliegue se verifican por separado. Mantén las credenciales y los datos de trabajo fuera del repositorio.
+El modo local usa los mismos servicios que AWS con adaptadores de memoria/archivo (`LOCAL_SIMULADA`). **Es una simulación para desarrollo: no equivale a S3 Object Lock ni a DynamoDB Streams.** Detalle en [`docs/DESPLIEGUE_LOCAL.md`](docs/DESPLIEGUE_LOCAL.md).
 
-## Trabajar en equipo
+## Desplegar en AWS (tu cuenta, tu perfil)
 
-Crea una rama por tarea desde la última versión de `main`. Por ejemplo, para empezar el inicio de sesión web usa los siguientes comandos.
-
-```bash
-git switch main
-git pull --ff-only
-git switch -c feature/login-web
+```powershell
+aws sso login --profile megathlon        # o el método que uses; el repositorio nunca guarda credenciales
+.\scripts\verificar-entorno.ps1 -AwsProfile megathlon
+.\scripts\desplegar.ps1 -AwsProfile megathlon
+.\scripts\crear-usuarios-demo.ps1 -AwsProfile megathlon
+.\scripts\cargar-datos.ps1 -AwsProfile megathlon
+.\scripts\publicar-frontend.ps1 -AwsProfile megathlon
 ```
 
-Publica tu rama con `git push -u origin HEAD` y abre un pull request hacia `main`. Describe los cambios y las pruebas realizadas. Coordina los cambios de API con quien trabaje en la otra parte de la aplicación.
+Pasos, permisos necesarios, validación y limpieza: [`docs/DESPLIEGUE_AWS.md`](docs/DESPLIEGUE_AWS.md).
 
-El primer objetivo compartido es iniciar sesión con Cognito y llamar desde la web a una ruta autenticada de API Gateway y Lambda bajo `/api/v1`.
+## Pruebas
+
+```powershell
+cd backend;  npm test            # 52 pruebas (3 de contrato DynamoDB se omiten sin DYNAMODB_ENDPOINT)
+cd frontend; npm run build       # tsc + vite
+cfn-lint infraestructura/template.yaml
+```
+
+## Flujo de trabajo en Git
+
+`main` queda estable; el trabajo se integra en `develop` mediante ramas `feature/*` y *pull requests*. Las ramas existentes: `feature/backend-dominio`, `feature/importacion-datos`, `feature/backend-servicios`, `feature/backend-api-lambdas`, `feature/backend-pruebas`, `feature/api-permisos`, `feature/frontend-base`, `feature/infraestructura-aws`, `feature/documentacion`.
+
+## Seguridad en una frase
+
+Sin credenciales en el repositorio ni en el paquete web; cliente de Cognito público con PKCE; roles verificados en servidor; escrituras condicionadas; evidencia inmutable en bóveda; recuperación siempre aprobada por Santa. Más en [`docs/SEGURIDAD.md`](docs/SEGURIDAD.md).

@@ -1,12 +1,34 @@
 # Backend
 
-Pendiente implementar seis Lambda con Node.js/TypeScript y AWS SDK v3:
+TypeScript (Node ≥ 22). La lógica de negocio no conoce a AWS: habla con **puertos** (`src/ports.ts`) y se conecta a un adaptador por variables de entorno.
 
-1. Operaciones.
-2. Captura.
-3. Planes y consultas.
-4. Administración y aprobación.
-5. Recuperación.
-6. Verificación y reporte.
+```
+src/
+  domain/      tipos, reglas, hashes (SHA-256), errores, matriz de permisos
+  services/    ops, admin, captura, planes, recuperacion, verificacion, importacion
+  adapters/    memory-db · local-evidence · local-workflow   |   dynamo-db · s3-evidence · sfn-workflow
+  handlers/    6 Lambdas (operaciones, administracion, planes, verificacion, captura, recuperacion)
+  local/       servidor HTTP local (puerto 8787), importador CLI, generador OpenAPI
+  router.ts    tabla única de rutas (fuente de docs/API.md, de la plantilla SAM y de los permisos por Lambda)
+```
 
-Compartir validación de datos y tipos sin ampliar los permisos de cada función. Seguir el contrato de API y la separación de recibos APP/evidencias STREAM. No añadir un control global de modo seguro.
+## Comandos
+
+```sh
+npm ci
+npm run importar          # carga datos/dataset_navidad_2026.csv en el entorno local (repetible)
+npm run dev               # API local en http://localhost:8787/api/v1 (Authorization: Bearer dev:santa|supervisor|operador)
+npm test                  # vitest
+npm run typecheck
+npm run build:lambdas     # esbuild → ../infraestructura/build/<función>/index.mjs
+npm run docs:api          # regenera docs/API.md y docs/openapi.json
+```
+
+Variables: [`../docs/VARIABLES_ENTORNO.md`](../docs/VARIABLES_ENTORNO.md). Copia `.env.example` solo como referencia: el backend lee `process.env`, no carga archivos `.env`.
+
+## Decisiones que conviene conocer
+
+- **Un solo punto de verdad para permisos:** `RUTAS` en `router.ts` define método, ruta, Lambda y roles. Cada Lambda HTTP solo atiende rutas de su grupo; una prueba comprueba que la plantilla SAM publica exactamente esas rutas.
+- **Modo SEGURO/NORMAL:** se aplica de forma transaccional (`ConditionCheck` sobre `MODO/A`) en cada escritura de la app. Las recuperaciones no dependen de él.
+- **Captura:** los cambios en Solicitudes llegan por Streams; un cambio es *autorizado* solo si trae `operacion_id` (`OP-`, `IMPORTACION:`, `RESCATE:`) y `version + 1`. ≥ 3 eliminaciones distintas no autorizadas en una ventana fija de 30 s ⇒ incidente ALTA. Es una regla, **no** un detector de todos los ataques (hay reporte manual).
+- **Recuperación:** plan versionado → Santa aprueba revisión + huella → Step Functions aplica con condiciones sobre los valores observados; un cambio posterior legítimo se informa como *conflicto* y nunca se sobrescribe.
