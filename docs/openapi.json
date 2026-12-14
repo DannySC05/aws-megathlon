@@ -54,6 +54,41 @@
         }
       }
     },
+    "/permisos": {
+      "get": {
+        "summary": "Matriz de roles y permisos",
+        "tags": [
+          "operaciones"
+        ],
+        "description": "Roles permitidos: SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR. Atendida por la Lambda \"operaciones\".",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validación"
+          },
+          "401": {
+            "description": "No autenticado"
+          },
+          "403": {
+            "description": "Rol sin permiso"
+          },
+          "409": {
+            "description": "Conflicto / regla de negocio"
+          },
+          "423": {
+            "description": "Modo SEGURO"
+          }
+        }
+      }
+    },
     "/solicitudes": {
       "get": {
         "summary": "Listar solicitudes (filtros, orden y paginación)",

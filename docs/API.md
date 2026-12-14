@@ -7,6 +7,7 @@ Autenticación: `Authorization: Bearer <access token de Cognito>` (en local: `Be
 | Método | Ruta | Lambda | Roles | Descripción |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/me` | operaciones | SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR | Usuario y rol autenticados |
+| GET | `/api/v1/permisos` | operaciones | SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR | Matriz de roles y permisos |
 | GET | `/api/v1/solicitudes` | operaciones | SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR | Listar solicitudes (filtros, orden y paginación) |
 | GET | `/api/v1/solicitudes/:id` | operaciones | SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR | Detalle con todos los campos e historial |
 | POST | `/api/v1/solicitudes` | operaciones | SANTA, ELFO_SUPERVISOR, ELFO_OPERADOR | Registrar una solicitud (entrega Pendiente, aprobación PENDIENTE) |

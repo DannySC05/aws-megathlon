@@ -75,3 +75,25 @@ export function validarParche(input: unknown): Partial<Pick<Payload, (typeof CAM
 export function versionEsperada(v: unknown): number {
   return entero(v, 'version_esperada', 0, 1_000_000);
 }
+
+const ETIQUETAS: Record<Permiso, string> = {
+  consultar: 'Consultar destinatarios, regalos y entregas',
+  registrar: 'Registrar solicitudes',
+  editar: 'Editar solicitudes según su estado',
+  entrega: 'Actualizar preparación y entrega',
+  decidir: 'Aprobar o rechazar solicitudes',
+  eliminar: 'Eliminar solicitudes',
+  seguridad: 'Consultar incidentes y planes de recuperación',
+  rescate: 'Aprobar y ejecutar recuperaciones',
+  modo: 'Activar/desactivar modo seguro y comprobar integridad',
+  lote: 'Validar el lote inicial importado',
+};
+
+/** Matriz de permisos expuesta a la interfaz (una sola fuente de verdad: la del backend). */
+export function matrizPermisos() {
+  return (Object.keys(ETIQUETAS) as Permiso[]).map((p) => ({
+    permiso: p,
+    etiqueta: ETIQUETAS[p],
+    roles: Object.fromEntries((Object.keys(MATRIZ) as Rol[]).map((r) => [r, MATRIZ[r].includes(p)])) as Record<Rol, boolean>,
+  }));
+}
