@@ -2,7 +2,7 @@
 
 Aplicación para gestionar solicitudes de regalos y entregas, registrar cambios y recuperar solicitudes con la aprobación de Santa.
 
-Este repositorio contiene la estructura inicial. La aplicación y la plantilla de despliegue están pendientes.
+La base web incluye el dashboard y el centro de rescate de Santa con datos de ejemplo. La autenticación, la API y la plantilla de despliegue están pendientes.
 
 ## Organización
 
