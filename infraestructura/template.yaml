@@ -240,7 +240,7 @@ Resources:
       DefaultRouteSettings: {ThrottlingBurstLimit: 50, ThrottlingRateLimit: 100}
       AccessLogSettings:
         DestinationArn: !GetAtt ApiLogs.Arn
-        Format: '{"ip":"$context.identity.sourceIp","ts":"$context.requestTime","metodo":"$context.httpMethod","ruta":"$context.path","estado":$context.status,"error":"$context.integrationErrorMessage","usuario":"$context.authorizer.claims.username"}'
+        Format: '{"requestId":"$context.requestId","ip":"$context.identity.sourceIp","ts":"$context.requestTime","metodo":"$context.httpMethod","ruta":"$context.path","estado":$context.status,"error":"$context.integrationErrorMessage","usuario":"$context.authorizer.claims.username"}'
       Auth:
         DefaultAuthorizer: CognitoJwt
         Authorizers:
@@ -715,6 +715,10 @@ Resources:
               - Effect: Allow
                 Action: [s3:PutObject]
                 Resource: [!Sub '${BucketBoveda.Arn}/*', !Sub '${BucketOperativo.Arn}/*']
+              # Destino OnFailure del mapeo de Streams: Lambda comprueba el bucket antes de aceptarlo.
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation]
+                Resource: [!GetAtt BucketOperativo.Arn]
 
   RescateSMRol:
     Type: AWS::IAM::Role

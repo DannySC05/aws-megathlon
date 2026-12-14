@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Compila la SPA con las salidas de la pila y la publica en Amplify Hosting (despliegue manual por zip).
 .DESCRIPTION
@@ -21,7 +21,16 @@ try { npm ci; if ($LASTEXITCODE) { throw 'npm ci fallo' }; npm run build; if ($L
 
 $zip = Join-Path $raiz 'frontend\dist.zip'
 if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path (Join-Path $front 'dist\*') -DestinationPath $zip
+# Zip con rutas '/' (Compress-Archive de PowerShell 5.1 usa '\' y Amplify no encuentra los assets: pagina en blanco).
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$dist = (Resolve-Path (Join-Path $front 'dist')).Path.TrimEnd('\')
+$z = [System.IO.Compression.ZipFile]::Open($zip, 'Create')
+try {
+  Get-ChildItem $dist -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($dist.Length + 1).Replace('\', '/')
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($z, $_.FullName, $rel) | Out-Null
+  }
+} finally { $z.Dispose() }
 
 $dep = & aws amplify create-deployment --app-id $Salidas.AmplifyAppId --branch-name $Salidas.AmplifyBranch @perfil --region $Region --no-cli-pager --output json | ConvertFrom-Json
 Invoke-RestMethod -Method Put -Uri $dep.zipUploadUrl -InFile $zip -ContentType 'application/zip' | Out-Null
