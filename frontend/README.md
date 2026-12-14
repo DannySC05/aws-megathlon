@@ -1,19 +1,35 @@
-# Frontend
+# Frontend · NORTH POLE Delivery Center
 
-SPA React + Vite + TypeScript + Tailwind. Usa Node.js 24. Desde esta carpeta:
+SPA React 19 + Vite 7 + TypeScript + Tailwind. Node.js ≥ 22.
 
 ```sh
 npm ci
-npm run dev
-npm run build
+cp .env.example .env.local     # ajusta la URL de la API y el proveedor de acceso
+npm run dev                    # http://localhost:5173
+npm run build                  # tsc + vite build → dist/
 ```
 
-El diseño preliminar incluye el dashboard de Santa y el centro de rescate. Desde **Revisar incidente** se puede seleccionar una referencia, revisar el plan y simular una aprobación con resultado parcial. Los datos de demostración están en `src/demo.ts`. El acceso, los roles y la API requieren la integración posterior con el backend.
+## Conexión con la API
 
-Los filtros suman las unidades de ejemplo por país y estado. El panel inicial muestra 1.000 solicitudes, 1.188 unidades y 5 % entregado.
+Todo pasa por `src/lib/api.ts` (`fetch` + `Authorization: Bearer`). **La interfaz no contiene SDK ni credenciales de AWS**; solo habla con la API `/api/v1` descrita en `docs/API.md`.
 
-## Integración pendiente
+| Variable | Descripción |
+| --- | --- |
+| `VITE_API_URL` | Base de la API (local: `http://localhost:8787/api/v1`; AWS: salida `ApiUrl` del stack) |
+| `VITE_AUTH_PROVIDER` | `local` (usuarios de desarrollo) o `cognito` (Hosted UI, Code + PKCE) |
+| `VITE_COGNITO_DOMAIN` | Dominio del Hosted UI (solo `cognito`) |
+| `VITE_COGNITO_CLIENT_ID` | Cliente público de la User Pool (solo `cognito`) |
 
-La vista representa a Santa. No autentica usuarios ni ejecuta recuperaciones reales. Al conectar Cognito, enviar el access token a la API bajo `/api/v1`. Los tres roles pueden consultar `GET /dashboard/operacion`. Reservar `GET /dashboard/proteccion` y el rescate para Santa, con autorización en el servidor. La aprobación real debe validar la revisión y la huella del plan en el backend.
+Los valores `VITE_*` quedan dentro del paquete público: nunca pongas secretos en ellos.
 
-Publicación prevista en Amplify Hosting.
+## Pantallas
+
+Dashboard · Mapa mundial (globo 3D / mapa 2D sin teselas externas) · Solicitudes · Entregas · Centro de seguridad · Recuperación · Historial de cambios · Usuarios y permisos · Configuración. El menú muestra solo lo que el rol puede usar y el servidor vuelve a comprobarlo en cada petición.
+
+- Los puntos del mapa son el centro urbano aproximado de cada ciudad (no GPS) y las líneas son rutas ilustrativas.
+- Los indicadores salen de la API y muestran cuándo se observaron.
+- El simulador de sabotaje del Centro de seguridad solo aparece con `VITE_AUTH_PROVIDER=local`.
+
+## Publicación
+
+Amplify Hosting (ver `docs/DESPLIEGUE_AWS.md`). Reglas de reescritura SPA: `/<*>` → `/index.html` (404-200).
