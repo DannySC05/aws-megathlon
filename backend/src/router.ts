@@ -3,6 +3,7 @@ import type { Usuario } from './domain/types';
 import type { Ctx } from './ports';
 import { matrizPermisos } from './domain/rules';
 import * as admin from './services/admin';
+import * as auto from './services/autoproteccion';
 import * as ops from './services/ops';
 import * as planes from './services/planes';
 import * as verif from './services/verificacion';
@@ -41,6 +42,7 @@ export const RUTAS: Ruta[] = [
   { metodo: 'GET', ruta: '/lote/resumen', grupo: 'administracion', resumen: 'Resumen de la carga inicial y su validación', roles: 'SANTA', handler: (c, u) => admin.resumenLote(c, u) },
   { metodo: 'POST', ruta: '/lote/validar', grupo: 'administracion', resumen: 'Validar el lote inicial (autorización LOTE)', roles: 'SANTA', handler: (c, u) => admin.validarLote(c, u) },
   { metodo: 'PUT', ruta: '/modo', grupo: 'administracion', resumen: 'Activar/desactivar modo seguro', roles: 'SANTA', handler: (c, u, r) => admin.cambiarModo(c, u, r.body) },
+  { metodo: 'PUT', ruta: '/autoproteccion', grupo: 'administracion', resumen: 'Activar/desactivar la contención y la recuperación automáticas del escudo', roles: 'SANTA', handler: (c, u, r) => auto.cambiarAuto(c, u, r.body) },
   { metodo: 'POST', ruta: '/solicitudes/:id/decision', grupo: 'administracion', resumen: 'Aprobar o rechazar una solicitud', roles: 'SANTA', handler: (c, u, r) => admin.decidir(c, u, r.params.id, r.body) },
   { metodo: 'POST', ruta: '/solicitudes/:id/reabrir', grupo: 'administracion', resumen: 'Reabrir una decisión (solo entrega Pendiente)', roles: 'SANTA', handler: (c, u, r) => admin.reabrir(c, u, r.params.id, r.body) },
   { metodo: 'DELETE', ruta: '/solicitudes/:id', grupo: 'administracion', resumen: 'Eliminar con motivo (tombstone)', roles: 'SANTA', handler: (c, u, r) => admin.eliminar(c, u, r.params.id, r.body) },

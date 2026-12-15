@@ -3,6 +3,9 @@ import { exigir } from '../domain/rules';
 import type { Usuario } from '../domain/types';
 import { CondFailed, type Ctx, type Item } from '../ports';
 import { estadoCaptura } from './captura';
+import { leerAuto } from './autoproteccion';
+import { coordenadas } from '../data/geo';
+import { ubicacionesAprendidas } from './ops';
 import { notificarIncidente } from './notificaciones';
 import { iso, obtenerSolicitud, LIMITE_PLAN } from './common';
 import { cargarReferencias, hashDe, huellaPlan, mismoAgregado, planPk, revSk, type Accion, type TipoReferencia } from './rescate-comun';
@@ -110,7 +113,8 @@ export async function crearPlan(ctx: Ctx, u: Usuario, body: any) {
   let incidenteId: string | null = null;
   if (body?.incidenteId) {
     incidenteId = String(body.incidenteId);
-    ids = (await obtenerIncidente(ctx, u, incidenteId)).afectados;
+    const inc = await obtenerIncidente(ctx, u, incidenteId);
+    if (!Array.isArray(body?.ids) || !body.ids.length) ids = inc.afectados; // la recuperación automática indica solo las filas que faltan
   }
   if (!Array.isArray(ids) || !ids.length) throw invalido('Indica un incidente o una lista de ids.');
   if (ids.length > LIMITE_PLAN) throw invalido(`Un plan admite como máximo ${LIMITE_PLAN} registros; divide el rescate.`);
@@ -225,7 +229,10 @@ export async function dashboardProteccion(ctx: Ctx, u: Usuario) {
     ctx.db.table('planes').scan().then((r) => r.filter((x) => x.pk.startsWith('INTEG#')).sort((a, b) => (a.ts < b.ts ? 1 : -1))[0]),
   ]);
   const h = (await ctx.db.table('historial').scan()).sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, 12);
+  const [auto, ataques] = await Promise.all([leerAuto(ctx), ataquesEnVivo(ctx, incidentes)]);
   return {
+    autoproteccion: auto,
+    ataques,
     observado_en: iso(ctx),
     captura,
     modo: modo?.modo ?? 'SEGURO',
@@ -244,6 +251,35 @@ export async function dashboardProteccion(ctx: Ctx, u: Usuario) {
     integridad: integ ? { ts: integ.ts, resumen: integ.resumen } : null,
     actividad: h.map((x) => ({ id: x.pk, tipo: x.tipo, ts: x.ts, autorizado: x.autorizado, actor: x.actor, cambios: Object.keys(x.cambios ?? {}) })),
   };
+}
+
+/** Ciudades afectadas por incidentes abiertos, en rescate o resueltos hace pocos minutos: alimenta la animación del globo. */
+async function ataquesEnVivo(ctx: Ctx, incidentes: Awaited<ReturnType<typeof listarIncidentes>>) {
+  const limite = ctx.now().getTime() - 5 * 60_000;
+  const activos = incidentes.filter((i) => i.estado !== 'RESUELTO' || Date.parse(i.creado_en) > limite).slice(0, 8);
+  if (!activos.length) return [];
+  const aprendidas = await ubicacionesAprendidas(ctx);
+  const acc = new Map<string, { pais: string; ciudad: string; lat: number; lon: number; estado: string; registros: Set<string>; incidentes: Set<number>; tipo: string }>();
+  const rank: Record<string, number> = { ABIERTO: 3, EN_RESCATE: 2, RESUELTO: 1 };
+  for (const inc of activos) {
+    for (const id of (inc.afectados as string[]).slice(0, 80)) {
+      let payload: any = (await obtenerSolicitud(ctx, id))?.payload;
+      if (!payload) {
+        const ev = (await ctx.db.table('historial').query(id)).sort((a, b) => (a.ts < b.ts ? 1 : -1));
+        payload = ev.map((e) => e.antes?.payload ?? e.despues?.payload).find(Boolean);
+      }
+      if (!payload?.pais || !payload?.ciudad) continue;
+      const c = coordenadas(payload.pais, payload.ciudad, aprendidas);
+      if (!c) continue;
+      const k = `${payload.pais}|${payload.ciudad}`;
+      const prev = acc.get(k) ?? { pais: payload.pais, ciudad: payload.ciudad, lat: c.lat, lon: c.lon, estado: inc.estado, registros: new Set<string>(), incidentes: new Set<number>(), tipo: inc.tipo };
+      if (rank[inc.estado] > rank[prev.estado]) prev.estado = inc.estado;
+      prev.registros.add(id);
+      prev.incidentes.add(inc.numero);
+      acc.set(k, prev);
+    }
+  }
+  return [...acc.values()].map((a) => ({ pais: a.pais, ciudad: a.ciudad, lat: a.lat, lon: a.lon, estado: a.estado, tipo: a.tipo, registros: a.registros.size, incidentes: [...a.incidentes].sort() }));
 }
 
 export { AppError };

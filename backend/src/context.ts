@@ -9,6 +9,7 @@ import { SfnWorkflow } from './adapters/sfn-workflow';
 import { ConsolaNotificador, SnsNotificador } from './adapters/sns-notificador';
 import type { AppConfig, Ctx, Db, Evidence, EventoCambio, Workflow } from './ports';
 import { procesarEvento } from './services/captura';
+import { autoRecuperar } from './services/autoproteccion';
 
 type Env = Record<string, string | undefined>;
 
@@ -74,7 +75,10 @@ export function conectarStreamLocal(ctx: Ctx) {
       antes,
       despues,
     };
-    cola = cola.then(() => procesarEvento(ctx, ev)).catch((e) => console.error('[stream local] fallo de captura', e));
+    cola = cola.then(async () => {
+      const r = await procesarEvento(ctx, ev);
+      if (r.eliminadaSinAutorizacion) await autoRecuperar(ctx, [ev.id]);
+    }).catch((e) => console.error('[stream local] fallo de captura', e));
   });
   return { drenar: async () => { await cola; } };
 }

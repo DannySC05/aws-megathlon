@@ -4,10 +4,13 @@ import { Badge, ErrorBox, Spinner, Vacio } from '../components/ui';
 import { api } from '../lib/api';
 import { COLOR_ESTADO, ESTADOS, ETIQUETA, idCorto, nf } from '../lib/format';
 import { useQuery } from '../lib/useQuery';
-import type { Lista } from '../types';
+import { useStore } from '../lib/store';
+import type { Lista, Proteccion } from '../types';
 import { SolicitudDetalle } from './Solicitudes';
 
 export function Mapa() {
+  const santa = useStore((s) => s.usuario?.rol) === 'SANTA';
+  const prot = useQuery(() => api.get<Proteccion>('/dashboard/proteccion'), [], { cada: 5_000, activo: santa });
   const [estado, setEstado] = useState('');
   const [pais, setPais] = useState('');
   const [modo, setModo] = useState<'3d' | '2d'>('3d');
@@ -47,7 +50,10 @@ export function Mapa() {
         </div>
         <div className="relative h-[520px]">
           <ul className="absolute left-3 top-1 z-10 space-y-1 rounded-xl border border-noche-600 bg-noche-900/85 p-2.5 text-xs">{ESTADOS.map((e) => <li key={e} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[e] }} />{ETIQUETA[e]}</li>)}</ul>
-          {m.data ? <Globe ciudades={m.data.ciudades} filtro={estado} seleccion={sel} onSelect={(x) => setSel(`${x.pais}|${x.ciudad}`)} modo={modo} alto={520} rutas={rutas} enfocar={pais} /> : <Spinner />}
+          {(prot.data?.ataques ?? []).some((a) => a.estado !== 'RESUELTO') && (
+            <div role="alert" className="absolute right-3 top-1 z-10 animate-pulse rounded-lg border border-red-500 bg-red-950/90 px-3 py-1.5 text-xs font-bold text-red-200">⚠ Ataque en curso: {(prot.data?.ataques ?? []).filter((a) => a.estado !== 'RESUELTO').length} ciudades afectadas</div>
+          )}
+          {m.data ? <Globe ciudades={m.data.ciudades} filtro={estado} seleccion={sel} onSelect={(x) => setSel(`${x.pais}|${x.ciudad}`)} modo={modo} alto={520} rutas={rutas} enfocar={pais} ataques={prot.data?.ataques ?? []} /> : <Spinner />}
         </div>
         <p className="px-4 pb-3 text-xs text-slate-400">{m.data?.ubicacion} Las líneas son rutas ilustrativas desde el Polo Norte, no seguimiento GPS ni transporte real. Arrastra para girar, rueda para acercar. Borde punteado: ciudad ubicada en el centro de su país.{m.data && m.data.sin_ubicacion.length > 0 && ` Sin ubicación resuelta: ${m.data.sin_ubicacion.map((s) => `${s.ciudad} (${s.solicitudes})`).join(', ')}.`}</p>
       </section>
