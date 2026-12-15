@@ -30,9 +30,10 @@ Reglas clave: la lógica vive **solo en el backend** (la interfaz oculta botones
 | **Amazon S3** (2 buckets) | **Bóveda** (versionado + Object Lock GOVERNANCE) y **operativo** (reportes, integridad, destino de fallos del stream). |
 | **AWS Step Functions (Standard)** | Rescate: aplicar → verificar → reportar, con reintentos acotados y nombre de ejecución determinista. |
 | **Amazon CloudWatch** | Logs (retención configurable) y alarmas: errores/atraso de captura, rescate fallido, 5xx de la API. |
+| **Amazon SNS** | Tema de alertas: cada incidente nuevo (con su criticidad ALTA/MEDIA/BAJA) y cada alarma de CloudWatch se envían por correo a Santa. |
 | **AWS CloudFormation / SAM** | Toda la infraestructura como código en `infraestructura/template.yaml`. |
 
-Fuera de alcance a propósito: VPC, EC2, SNS, EventBridge Scheduler y recuperación automática por política.
+Fuera de alcance a propósito: VPC, EC2, EventBridge Scheduler y recuperación automática por política.
 
 ## Estructura
 
@@ -59,7 +60,7 @@ El modo local usa los mismos servicios que AWS con adaptadores de memoria/archiv
 ```powershell
 aws sso login --profile megathlon        # o el método que uses; el repositorio nunca guarda credenciales
 .\scripts\verificar-entorno.ps1 -AwsProfile megathlon
-.\scripts\desplegar.ps1 -AwsProfile megathlon
+.\scripts\desplegar.ps1 -AwsProfile megathlon -CorreoAlertas correo-real@ejemplo.com   # alertas de incidentes por SNS (confirmar el correo de AWS)
 .\scripts\crear-usuarios-demo.ps1 -AwsProfile megathlon
 .\scripts\cargar-datos.ps1 -AwsProfile megathlon
 .\scripts\publicar-frontend.ps1 -AwsProfile megathlon

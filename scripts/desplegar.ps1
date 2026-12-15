@@ -13,7 +13,9 @@ param(
   [string]$AwsProfile = $env:AWS_PROFILE,
   [string]$Region = 'us-east-1',
   [string]$StackName = 'northpole-megathlon',
-  [string]$Runtime = 'nodejs22.x'
+  [string]$Runtime = 'nodejs22.x',
+  # Correo REAL que recibe las alertas de incidentes (Amazon SNS). Se pide confirmarlo una vez desde el correo de AWS.
+  [string]$CorreoAlertas
 )
 $ErrorActionPreference = 'Stop'
 $raiz = Split-Path -Parent $PSScriptRoot
@@ -44,11 +46,13 @@ Invoke-Aws s3api put-public-access-block --bucket $bucket --public-access-block-
 Write-Host '3/4 Empaquetando plantilla y desplegando (puede tardar varios minutos)...' -ForegroundColor Cyan
 $infra = Join-Path $raiz 'infraestructura'
 Invoke-Aws cloudformation package --template-file (Join-Path $infra 'template.yaml') --s3-bucket $bucket --s3-prefix northpole --output-template-file (Join-Path $infra 'packaged.yaml')
-Invoke-Aws cloudformation deploy --template-file (Join-Path $infra 'packaged.yaml') --stack-name $StackName --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --parameter-overrides "Runtime=$Runtime" --no-fail-on-empty-changeset
+$parametros = @("Runtime=$Runtime"); if ($CorreoAlertas) { $parametros += "CorreoAlertas=$CorreoAlertas" }
+Invoke-Aws cloudformation deploy --template-file (Join-Path $infra 'packaged.yaml') --stack-name $StackName --capabilities CAPABILITY_IAM CAPABILITY_AUTO_EXPAND --parameter-overrides @parametros --no-fail-on-empty-changeset
 
 Write-Host '4/4 Guardando salidas...' -ForegroundColor Cyan
 $json = & aws cloudformation describe-stacks --stack-name $StackName @perfil --region $Region --query 'Stacks[0].Outputs' --output json
 $salidas = @{}; ($json | ConvertFrom-Json) | ForEach-Object { $salidas[$_.OutputKey] = $_.OutputValue }
 $salidas | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $infra 'salidas.json')
 $salidas.GetEnumerator() | Sort-Object Name | Format-Table -AutoSize
+if ($CorreoAlertas) { Write-Host "Alertas: AWS envio un correo a $CorreoAlertas. Abre 'AWS Notification - Subscription Confirmation' y pulsa Confirm subscription." -ForegroundColor Yellow }
 Write-Host 'Siguiente: .\scripts\crear-usuarios-demo.ps1 - .\scripts\cargar-datos.ps1 - .\scripts\publicar-frontend.ps1' -ForegroundColor Green

@@ -1,4 +1,5 @@
 import { canonical } from '../domain/hash';
+import { notificarIncidente } from './notificaciones';
 import { CondFailed, type Ctx, type EventoCambio, type Item } from '../ports';
 
 const PREF_AUTORIZADOS = ['OP-', 'IMPORTACION:', 'RESCATE:'];
@@ -31,6 +32,7 @@ async function abrirIncidente(ctx: Ctx, inc: Item) {
   const t = ctx.db.table('incidentes');
   const previo = await t.get(inc.pk, 'A');
   await t.put({ ...inc, sk: 'A', estado: previo?.estado ?? 'ABIERTO', creado_en: previo?.creado_en ?? inc.creado_en });
+  if (!previo) await notificarIncidente(ctx, inc); // solo el primer aviso: los reintentos y nuevas filas de la misma ventana no repiten correo
 }
 
 export interface ResultadoCaptura {
@@ -95,22 +97,33 @@ async function evaluarDetector(ctx: Ctx, ev: EventoCambio, autorizado: boolean) 
   const inc = ctx.db.table('incidentes');
   const { umbralEliminaciones, ventanaSegundos } = ctx.cfg;
   if (ev.kind === 'REMOVE') {
-    const ventana = Math.floor(Date.parse(ev.ts) / 1000 / ventanaSegundos) * ventanaSegundos;
+    // Ventana DESLIZANTE: cuenta las eliminaciones no autorizadas de los últimos N segundos desde este evento.
+    // Los marcadores se agrupan por bloques de N segundos solo para consultarlos (bloque actual + anterior).
+    const t = Date.parse(ev.ts);
+    const bloque = Math.floor(t / 1000 / ventanaSegundos) * ventanaSegundos;
     try {
-      await inc.put({ pk: `DEL#${ventana}`, sk: ev.id, eventId: ev.eventId, ts: ev.ts }, [{ kind: 'absent' }]);
+      await inc.put({ pk: `DEL#${bloque}`, sk: ev.id, eventId: ev.eventId, ts: ev.ts }, [{ kind: 'absent' }]);
     } catch (e) {
       if (!(e instanceof CondFailed)) throw e;
     }
-    const afectados = (await inc.query(`DEL#${ventana}`)).map((i) => i.sk).sort();
+    const marcas = [...(await inc.query(`DEL#${bloque - ventanaSegundos}`)), ...(await inc.query(`DEL#${bloque}`))].filter((m) => {
+      const d = t - Date.parse(m.ts);
+      return d >= 0 && d <= ventanaSegundos * 1000;
+    });
+    const afectados = [...new Set(marcas.map((m) => m.sk as string))].sort();
     if (afectados.length >= umbralEliminaciones) {
+      // ID estable para la ráfaga: el bloque de la primera eliminación del grupo (repetir eventos no duplica el incidente).
+      const inicio = Math.min(...marcas.map((m) => Date.parse(m.ts)));
+      const id = `INC-DEL-${Math.floor(inicio / 1000 / ventanaSegundos) * ventanaSegundos}`;
+      const previo = await inc.get(id, 'A');
       await abrirIncidente(ctx, {
-        pk: `INC-DEL-${ventana}`,
+        pk: id,
         sk: 'A',
         tipo: 'ELIMINACIONES_MASIVAS',
         criticidad: 'ALTA',
-        motivo: `${afectados.length} eliminaciones de filas distintas sin tombstone dentro de ${ventanaSegundos} s (umbral ${umbralEliminaciones}).`,
-        regla: { umbral: umbralEliminaciones, ventana_s: ventanaSegundos },
-        afectados,
+        motivo: `${afectados.length} eliminaciones de filas distintas sin tombstone en menos de ${ventanaSegundos} s (umbral ${umbralEliminaciones}).`,
+        regla: { umbral: umbralEliminaciones, ventana_s: ventanaSegundos, tipo: 'deslizante' },
+        afectados: [...new Set([...(((previo?.afectados as string[]) ?? [])), ...afectados])].sort(),
         creado_en: ctx.now().toISOString(),
         cobertura: 'Historial y bóveda según estado de captura',
       });
