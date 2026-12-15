@@ -90,7 +90,7 @@ export function Layout({ pagina, children }: { pagina: string; children: ReactNo
             ☰
           </button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-bold">¡Hola, {usuario.rol === 'SANTA' ? 'Santa' : usuario.usuario}!</h1>
+            <h1 className="truncate text-xl font-bold">¡Hola, {usuario.rol === 'SANTA' ? 'Santa' : ROL_ETIQUETA[usuario.rol]}!</h1>
             <p className="truncate text-xs text-slate-400">Aquí tienes un resumen del estado de nuestras entregas en todo el mundo.</p>
           </div>
           {m && (

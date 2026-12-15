@@ -1,7 +1,8 @@
 import { useState } from 'react';
+import { MapaSelector } from '../components/MapaSelector';
 import { Badge, Campo, Confirmar, ErrorBox, GESTION_TXT, Modal, Spinner, Vacio, errorTexto, gestionColor } from '../components/ui';
 import { api } from '../lib/api';
-import { COLOR_ESTADO, ESTADOS, ETIQUETA, campos, fechaHora, nf, type Estado } from '../lib/format';
+import { COLOR_ESTADO, ESTADOS, ETIQUETA, campos, fechaHora, idCorto, nf, persona, type Estado } from '../lib/format';
 import { useStore } from '../lib/store';
 import { useQuery } from '../lib/useQuery';
 import type { Lista, Payload, Solicitud } from '../types';
@@ -25,11 +26,20 @@ function EstadoBadge({ e }: { e: Estado }) {
 
 const VACIO: Omit<Payload, 'fecha_solicitud' | 'estado_entrega'> = { nombre: '', apellido: '', edad: 8, pais: '', ciudad: '', regalo: '', cantidad: 1 };
 
-export function FormSolicitud({ inicial, titulo, onClose, onGuardar }: { inicial?: Solicitud; titulo: string; onClose: () => void; onGuardar: (v: typeof VACIO) => Promise<void> }) {
+type Ubicacion = { lat: number; lon: number };
+export function FormSolicitud({ inicial, titulo, onClose, onGuardar }: { inicial?: Solicitud; titulo: string; onClose: () => void; onGuardar: (v: typeof VACIO & { ubicacion?: Ubicacion }) => Promise<void> }) {
+  const [ubicacion, setUbicacion] = useState<Ubicacion>();
   const [v, setV] = useState({ ...VACIO, ...(inicial ? inicial.payload : {}) });
   const [err, setErr] = useState<string>();
   const [ocupado, setOcupado] = useState(false);
-  const t = (k: keyof typeof VACIO) => <input className="input" value={String(v[k])} onChange={(e) => setV({ ...v, [k]: e.target.value })} />;
+  const ub = useQuery(() => api.get<{ pais: string; centro: Ubicacion | null; ciudades: { ciudad: string; precision: 'ciudad' | 'pais' | null }[] }[]>('/ubicaciones'), []);
+  const t = (k: keyof typeof VACIO, lista?: string) => <input className="input" list={lista} value={String(v[k])} onChange={(e) => { if (k === 'pais' || k === 'ciudad') setUbicacion(undefined); setV({ ...v, [k]: e.target.value }); }} />;
+  const norm = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const paisSel = ub.data?.find((p) => norm(p.pais) === norm(String(v.pais)));
+  const ciudadConocida = !!paisSel?.ciudades.some((c) => c.precision === 'ciudad' && norm(c.ciudad) === norm(String(v.ciudad)));
+  const paisConUbicacion = !!paisSel?.centro;
+  const necesitaMarcar = !!String(v.pais).trim() && !!String(v.ciudad).trim() && !!ub.data && !ciudadConocida;
+  const avisoMapa = ubicacion && necesitaMarcar ? `📍 Ubicación marcada (${ubicacion.lat.toFixed(2)}, ${ubicacion.lon.toFixed(2)}): ${v.ciudad} aparecerá en ese punto del mapa.` : !String(v.pais).trim() || !String(v.ciudad).trim() || !ub.data ? null : ciudadConocida ? `📍 Aparecerá en el mapa en ${v.ciudad}.` : paisSel && paisConUbicacion ? `📍 Ciudad nueva: haz clic en el mapa para marcarla. Si no la marcas, aparecerá en el centro de ${paisSel.pais}.` : '⚠ País nuevo: haz clic en el mapa para marcar dónde está la ciudad (obligatorio).';
   const n = (k: 'edad' | 'cantidad', max: number) => <input className="input" type="number" min={k === 'edad' ? 0 : 1} max={max} value={v[k]} onChange={(e) => setV({ ...v, [k]: Number(e.target.value) })} />;
   return (
     <Modal titulo={titulo} onClose={onClose}>
@@ -37,10 +47,11 @@ export function FormSolicitud({ inicial, titulo, onClose, onGuardar }: { inicial
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (necesitaMarcar && !paisConUbicacion && !ubicacion) return setErr('Marca en el mapa dónde está la ciudad: el país no está en el catálogo.');
           setOcupado(true);
           setErr(undefined);
           try {
-            await onGuardar({ nombre: v.nombre, apellido: v.apellido, edad: Number(v.edad), pais: v.pais, ciudad: v.ciudad, regalo: v.regalo, cantidad: Number(v.cantidad) });
+            await onGuardar({ nombre: v.nombre, apellido: v.apellido, edad: Number(v.edad), pais: v.pais, ciudad: v.ciudad, regalo: v.regalo, cantidad: Number(v.cantidad), ...(necesitaMarcar && ubicacion ? { ubicacion } : {}) });
           } catch (x) {
             setErr(errorTexto(x));
           } finally {
@@ -52,8 +63,12 @@ export function FormSolicitud({ inicial, titulo, onClose, onGuardar }: { inicial
         <Campo etiqueta="Apellido">{t('apellido')}</Campo>
         <Campo etiqueta="Edad">{n('edad', 120)}</Campo>
         <Campo etiqueta="Cantidad de regalos">{n('cantidad', 1000)}</Campo>
-        <Campo etiqueta="País">{t('pais')}</Campo>
-        <Campo etiqueta="Ciudad">{t('ciudad')}</Campo>
+        <Campo etiqueta="País">{t('pais', 'np-paises')}</Campo>
+        <Campo etiqueta="Ciudad">{t('ciudad', 'np-ciudades')}</Campo>
+        <datalist id="np-paises">{ub.data?.map((p) => <option key={p.pais} value={p.pais} />)}</datalist>
+        <datalist id="np-ciudades">{paisSel?.ciudades.map((c) => <option key={c.ciudad} value={c.ciudad} />)}</datalist>
+        {avisoMapa && <p className={`text-xs sm:col-span-2 ${necesitaMarcar && !paisConUbicacion && !ubicacion ? 'text-orange-300' : 'text-slate-400'}`}>{avisoMapa}</p>}
+        {necesitaMarcar && <div className="sm:col-span-2"><MapaSelector centro={paisSel?.centro ?? null} valor={ubicacion} onChange={setUbicacion} /></div>}
         <div className="sm:col-span-2"><Campo etiqueta="Regalo">{t('regalo')}</Campo></div>
         {err && <p role="alert" className="rounded-lg border border-red-700/60 bg-red-950/40 p-2 text-sm text-red-200 sm:col-span-2">{err}</p>}
         <div className="flex justify-end gap-2 sm:col-span-2">
@@ -92,7 +107,7 @@ export function SolicitudDetalle({ id, onClose, onCambio }: { id: string; onClos
   const e = s?.payload.estado_entrega;
   const sig = e ? SIG[e] : null;
   return (
-    <Modal titulo={`Solicitud ${id}`} onClose={onClose} ancho="max-w-3xl">
+    <Modal titulo={`Solicitud ${idCorto(id)}`} onClose={onClose} ancho="max-w-3xl">
       {d.error ? <ErrorBox error={d.error} reintentar={d.recargar} /> : !s || !g || !e ? <Spinner /> : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -102,7 +117,7 @@ export function SolicitudDetalle({ id, onClose, onCambio }: { id: string; onClos
             <Badge color="gris">origen {s.origen}</Badge>
           </div>
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            {([['Nombre', `${s.payload.nombre} ${s.payload.apellido}`], ['Edad', s.payload.edad], ['País', s.payload.pais], ['Ciudad', s.payload.ciudad], ['Regalo', s.payload.regalo], ['Cantidad', s.payload.cantidad], ['Fecha de solicitud', s.payload.fecha_solicitud], ['Actualizado por', s.actualizado_por], ['Actualizado', fechaHora(s.actualizado_en)], ['Operación', s.operacion_id]] as const).map(([k, val]) => (
+            {([['Nombre', `${s.payload.nombre} ${s.payload.apellido}`], ['Edad', s.payload.edad], ['País', s.payload.pais], ['Ciudad', s.payload.ciudad], ['Regalo', s.payload.regalo], ['Cantidad', s.payload.cantidad], ['Fecha de solicitud', s.payload.fecha_solicitud], ['ID completo', s.id_solicitud], ['Actualizado por', persona(s.actualizado_por)], ['Actualizado', fechaHora(s.actualizado_en)], ['Operación', s.operacion_id]] as const).map(([k, val]) => (
               <div key={k}><dt className="text-xs text-slate-400">{k}</dt><dd className="break-all">{val}</dd></div>
             ))}
           </dl>
@@ -122,7 +137,7 @@ export function SolicitudDetalle({ id, onClose, onCambio }: { id: string; onClos
             <h3 className="mb-2 text-sm font-semibold">Historial de la solicitud</h3>
             {d.data!.historial.length === 0 ? <Vacio texto="Sin cambios registrados todavía." /> : (
               <ul className="max-h-48 space-y-1 overflow-auto text-xs">
-                {d.data!.historial.map((h) => <li key={h.id} className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${h.autorizado ? 'bg-emerald-400' : 'bg-red-500'}`} /><b>{h.tipo}</b><span className="text-slate-400">{fechaHora(h.ts)}</span><span className="flex-1 truncate text-slate-300">{h.autorizado ? h.actor : 'escritura directa no autorizada'} · {campos(h.cambios)}</span></li>)}
+                {d.data!.historial.map((h) => <li key={h.id} className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${h.autorizado ? 'bg-emerald-400' : 'bg-red-500'}`} /><b>{h.tipo}</b><span className="text-slate-400">{fechaHora(h.ts)}</span><span className="flex-1 truncate text-slate-300">{h.autorizado ? persona(h.actor) : 'escritura directa no autorizada'} · {campos(h.cambios)}</span></li>)}
               </ul>
             )}
           </div>
@@ -149,11 +164,12 @@ function Vista({ titulo, soloEstado }: { titulo: string; soloEstado?: boolean })
   const [qAplicada, setQA] = useState('');
   const [estado, setEstado] = useState('');
   const [pais, setPais] = useState('');
+  const [aprob, setAprob] = useState('');
   const [orden, setOrden] = useState('id_solicitud:asc');
   const [page, setPage] = useState(1);
   const [abierta, setAbierta] = useState<string>();
   const [nueva, setNueva] = useState(false);
-  const lista = useQuery(() => api.get<Lista>('/solicitudes', { q: qAplicada, estado, pais, orden, page, pageSize: 25 }), [qAplicada, estado, pais, orden, page]);
+  const lista = useQuery(() => api.get<Lista>('/solicitudes', { q: qAplicada, estado, pais, aprobacion: aprob, orden, page, pageSize: 25 }), [qAplicada, estado, pais, aprob, orden, page]);
   const paises = useQuery(() => api.get<{ por_pais: { pais: string }[] }>('/dashboard/operacion'), []);
   const [campo, dir] = orden.split(':');
   const ord = (c: string) => setOrden(campo === c && dir === 'asc' ? `${c}:desc` : `${c}:asc`);
@@ -170,6 +186,7 @@ function Vista({ titulo, soloEstado }: { titulo: string; soloEstado?: boolean })
         </form>
         <select className="input !w-44" value={pais} onChange={(e) => (setPage(1), setPais(e.target.value))} aria-label="País"><option value="">Todos los países</option>{paises.data?.por_pais.map((p) => <option key={p.pais}>{p.pais}</option>)}</select>
         <select className="input !w-44" value={estado} onChange={(e) => (setPage(1), setEstado(e.target.value))} aria-label="Estado"><option value="">Todos los estados</option>{ESTADOS.map((e) => <option key={e} value={e}>{ETIQUETA[e]}</option>)}</select>
+        <select className="input !w-52" value={aprob} onChange={(e) => (setPage(1), setAprob(e.target.value))} aria-label="Aprobación"><option value="">Todas las aprobaciones</option><option value="PENDIENTE">Pendiente de aprobación</option><option value="APROBADA">Aprobada</option><option value="RECHAZADA">Rechazada</option><option value="NO_REGISTRADA">Lote validado</option></select>
         {!soloEstado && <button className="btn btn-primary" onClick={() => setNueva(true)}>+ Nueva solicitud</button>}
       </div>
       <div className="card !p-0 overflow-x-auto">
@@ -179,7 +196,7 @@ function Vista({ titulo, soloEstado }: { titulo: string; soloEstado?: boolean })
             <tbody>
               {lista.data.items.map((s) => (
                 <tr key={s.id_solicitud} className="border-b border-noche-700/50 hover:bg-noche-700/30">
-                  <td className="td whitespace-nowrap font-mono text-xs">{s.id_solicitud}</td>
+                  <td className="td whitespace-nowrap font-mono text-xs" title={s.id_solicitud}>{idCorto(s.id_solicitud)}</td>
                   <td className="td">{s.payload.nombre} {s.payload.apellido}<span className="text-xs text-slate-500"> · {s.payload.edad}</span></td>
                   <td className="td">{s.payload.ciudad}, {s.payload.pais}</td>
                   <td className="td">{s.payload.regalo}</td>

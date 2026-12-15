@@ -32,9 +32,19 @@ try {
   }
 } finally { $z.Dispose() }
 
+# Si quedó un despliegue anterior sin terminar (PENDING), se cancela: Amplify no permite crear otro mientras exista.
+$jobs = & aws amplify list-jobs --app-id $Salidas.AmplifyAppId --branch-name $Salidas.AmplifyBranch --max-results 5 @perfil --region $Region --no-cli-pager --output json | ConvertFrom-Json
+foreach ($j in @($jobs.jobSummaries | Where-Object { $_.status -in @('PENDING', 'PROVISIONING', 'RUNNING') })) {
+  Write-Host "Cancelando el despliegue anterior sin terminar (job $($j.jobId), $($j.status))..." -ForegroundColor Yellow
+  & aws amplify stop-job --app-id $Salidas.AmplifyAppId --branch-name $Salidas.AmplifyBranch --job-id $j.jobId @perfil --region $Region --no-cli-pager | Out-Null
+  Start-Sleep -Seconds 5
+}
+
 $dep = & aws amplify create-deployment --app-id $Salidas.AmplifyAppId --branch-name $Salidas.AmplifyBranch @perfil --region $Region --no-cli-pager --output json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $dep.zipUploadUrl) { throw 'Amplify no aceptó el despliegue (ver el mensaje de arriba). Espera un minuto y vuelve a ejecutar este script.' }
 Invoke-RestMethod -Method Put -Uri $dep.zipUploadUrl -InFile $zip -ContentType 'application/zip' | Out-Null
 & aws amplify start-deployment --app-id $Salidas.AmplifyAppId --branch-name $Salidas.AmplifyBranch --job-id $dep.jobId @perfil --region $Region --no-cli-pager | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "No se pudo iniciar el despliegue $($dep.jobId) en Amplify." }
 Remove-Item $zip
 Write-Host "Despliegue iniciado (job $($dep.jobId)). URL: $($Salidas.FrontendUrl)" -ForegroundColor Green
 Write-Host 'Si la pagina aun no responde, espera 1-2 minutos a que Amplify termine el despliegue.'

@@ -41,6 +41,7 @@ export interface DashOp {
 }
 export interface Incidente {
   id: string;
+  numero: number;
   tipo: string;
   criticidad: 'BAJA' | 'MEDIA' | 'ALTA';
   motivo: string;

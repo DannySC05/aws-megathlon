@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Badge, Campo, Confirmar, ErrorBox, Modal, Spinner, Vacio, critColor, errorTexto } from '../components/ui';
 import { api } from '../lib/api';
 import { config } from '../lib/config';
-import { ESTADOS, ETIQUETA, fechaHora, hace, nf } from '../lib/format';
+import { ESTADOS, ETIQUETA, fechaHora, hace, nf, nombreIncidente, persona } from '../lib/format';
 import { useStore } from '../lib/store';
 import { useQuery } from '../lib/useQuery';
 import type { Incidente, Proteccion } from '../types';
@@ -68,7 +68,7 @@ export function Seguridad() {
           <h2 className="card-title">Modo de la aplicación</h2>
           <Badge color={m.modo === 'NORMAL' ? 'verde' : 'naranja'}>{m.modo}</Badge>
           <p className="mt-2 text-xs text-slate-400">{m.modo === 'SEGURO' ? 'Las escrituras de la app están bloqueadas (423). Úsalo durante un incidente o un rescate.' : 'La app acepta cambios autorizados.'}</p>
-          <p className="mt-1 text-xs text-slate-500">Último cambio: {m.actor ?? 'inicial'} · {fechaHora(m.ts)} · {m.motivo}</p>
+          <p className="mt-1 text-xs text-slate-500">Último cambio: {m.actor ? persona(m.actor) : 'inicial'} · {fechaHora(m.ts)} · {m.motivo}</p>
           <button className="btn mt-3" onClick={() => setCambiarModo(true)}>{m.modo === 'NORMAL' ? 'Activar modo seguro' : 'Volver a modo normal'}</button>
         </section>
         <section className="card">
@@ -87,7 +87,7 @@ export function Seguridad() {
             <>
               <p className="text-sm">{nf.format(lote.data.total ?? 0)} solicitudes · {nf.format(lote.data.unidades ?? 0)} unidades</p>
               <p className="mt-1 text-xs text-slate-400">{lote.data.dataset?.key ?? 'dataset'} · importado {fechaHora(lote.data.importado_en)}</p>
-              <p className="mt-2"><Badge color={lote.data.validado ? 'verde' : 'naranja'}>{lote.data.validado ? `Validado por ${lote.data.validado_por}` : 'Pendiente de validación'}</Badge></p>
+              <p className="mt-2"><Badge color={lote.data.validado ? 'verde' : 'naranja'}>{lote.data.validado ? `Validado por ${persona(lote.data.validado_por)}` : 'Pendiente de validación'}</Badge></p>
               {!lote.data.validado && <button className="btn btn-primary mt-3" disabled={ocupado} onClick={validar}>{ocupado ? 'Validando…' : 'Validar lote inicial'}</button>}
             </>
           )}
@@ -105,11 +105,11 @@ export function Seguridad() {
         <div className="flex items-center gap-2 p-4 pb-2"><h2 className="card-title !mb-0">Incidentes</h2><button className="btn ml-auto !min-h-0 !py-1" onClick={() => setManual(true)}>Reportar incidente manual</button></div>
         {inc.error ? <div className="p-4"><ErrorBox error={inc.error} /></div> : !inc.data ? <Spinner /> : inc.data.length === 0 ? <Vacio texto="Sin incidentes detectados." /> : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px]"><thead className="border-b border-noche-700"><tr><th className="th">Criticidad</th><th className="th">Motivo</th><th className="th">Registros</th><th className="th">Detectado</th><th className="th">Estado</th><th className="th" /></tr></thead>
+            <table className="w-full min-w-[700px]"><thead className="border-b border-noche-700"><tr><th className="th">Criticidad</th><th className="th">Incidente</th><th className="th">Registros</th><th className="th">Detectado</th><th className="th">Estado</th><th className="th" /></tr></thead>
               <tbody>{inc.data.map((i) => (
                 <tr key={i.id} className="border-b border-noche-700/50">
                   <td className="td"><Badge color={critColor(i.criticidad)}>{i.criticidad}</Badge></td>
-                  <td className="td max-w-xs"><p className="truncate">{i.motivo}</p><p className="font-mono text-[11px] text-slate-500">{i.id}</p></td>
+                  <td className="td max-w-xs"><p className="font-semibold">{nombreIncidente(i)}</p><p className="truncate text-xs text-slate-300" title={i.motivo}>{i.motivo}</p><p className="truncate font-mono text-[10px] text-slate-600" title={i.id}>{i.id}</p></td>
                   <td className="td">{i.afectados.length}</td>
                   <td className="td whitespace-nowrap text-xs">{hace(i.creado_en)}</td>
                   <td className="td"><Badge color={i.estado === 'RESUELTO' ? 'verde' : i.estado === 'EN_RESCATE' ? 'amarillo' : 'rojo'}>{i.estado.replace('_', ' ')}</Badge></td>

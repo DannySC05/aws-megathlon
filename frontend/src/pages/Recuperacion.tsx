@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, Campo, Confirmar, ErrorBox, Spinner, Vacio, errorTexto } from '../components/ui';
 import { api } from '../lib/api';
-import { fechaHora } from '../lib/format';
+import { fechaHora, idCorto, nombreIncidente, persona } from '../lib/format';
 import { useStore } from '../lib/store';
 import { useQuery } from '../lib/useQuery';
 import type { Incidente } from '../types';
@@ -94,13 +94,13 @@ export function Recuperacion() {
                 <Badge color="azul">Revisión {p.revision}</Badge><Badge color="gris">Ref.: {p.referencia.tipo === 'CHECKPOINT' ? 'Lote validado' : 'Versión previa'}</Badge>
               </div>
               <p className="mt-1 break-all text-xs text-slate-400">Huella de la revisión: <span className="font-mono">{p.huella}</span></p>
-              {p.incidenteId && <p className="text-xs text-slate-400">Incidente: {p.incidenteId}</p>}
+              {p.incidenteId && <p className="text-xs text-slate-400">{(() => { const i = inc.data?.find((x) => x.id === p.incidenteId); return i ? `${nombreIncidente(i)} · ${i.criticidad}` : `Incidente ${p.incidenteId}`; })()}</p>}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button className="btn" disabled={p.estado === 'EN_EJECUCION'} onClick={async () => { try { await api.post(`/planes/${p.id}/revisiones`, {}); avisar('info', 'Se recalculó el plan: es una nueva revisión y requiere nueva aprobación.'); void plan.recargar(); } catch (e) { avisar('error', errorTexto(e)); } }}>Recalcular (nueva revisión)</button>
                 <button className="btn btn-ok" disabled={p.estado === 'EN_EJECUCION' || p.estado === 'EXITO' || ejecutables === 0 || !!p.aprobacion} onClick={() => setAprobar(true)}>Aprobar revisión {p.revision} y recuperar</button>
                 {p.reporte?.estado === 'DISPONIBLE' && <button className="btn" onClick={descargar}>Descargar reporte</button>}
               </div>
-              {p.aprobacion && <p className="mt-2 text-xs text-emerald-300">Aprobada por {p.aprobacion.aprobado_por} · {fechaHora(p.aprobacion.ts)}</p>}
+              {p.aprobacion && <p className="mt-2 text-xs text-emerald-300">Aprobada por {persona(p.aprobacion.aprobado_por)} · {fechaHora(p.aprobacion.ts)}</p>}
               {ejecutables === 0 && !p.aprobacion && <p className="mt-2 text-xs text-orange-300">Este plan no tiene registros que restaurar o recrear.</p>}
               {p.estado === 'EN_EJECUCION' && <p className="mt-2 text-xs text-yellow-300" aria-live="polite">Rescate en curso: {p.recibos.length}/{ejecutables} registros procesados. Actualizando cada 2 s…</p>}
             </div>
@@ -113,7 +113,7 @@ export function Recuperacion() {
                   const ver = p.verificacion.find((r) => r.id === a.id);
                   return (
                     <details key={a.id} className="group p-3">
-                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><span className="w-28 font-mono text-xs">{a.id}</span><Badge color={ACC[a.accion]?.c ?? 'gris'}>{ACC[a.accion]?.t ?? a.accion}</Badge>{rec && <Badge color={rec.resultado === 'APLICADO' ? 'verde' : 'naranja'}>{rec.resultado}</Badge>}{ver && <Badge color={ver.resultado === 'OK' ? 'verde' : 'rojo'}>verif. {ver.resultado}</Badge>}<span className="truncate text-xs text-slate-400">{a.motivo}</span></summary>
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm"><span className="w-28 font-mono text-xs" title={a.id}>{idCorto(a.id)}</span><Badge color={ACC[a.accion]?.c ?? 'gris'}>{ACC[a.accion]?.t ?? a.accion}</Badge>{rec && <Badge color={['RESTAURADA', 'RECREADA', 'SIN_CAMBIOS'].includes(rec.resultado) ? 'verde' : 'naranja'}>{rec.resultado}</Badge>}{ver && <Badge color={ver.resultado === 'VERIFICADA' ? 'verde' : ver.resultado === 'DIFIERE' ? 'rojo' : 'naranja'}>verif. {ver.resultado}</Badge>}<span className="truncate text-xs text-slate-400">{a.motivo}</span></summary>
                       <div className="mt-3"><Cmp a={a} /></div>
                     </details>
                   );
@@ -127,7 +127,7 @@ export function Recuperacion() {
       {nuevo && (
         <Confirmar titulo="Preparar plan de recuperación" ok={ocupado ? 'Preparando…' : 'Preparar plan'} onCancel={() => setNuevo(false)} onOk={crear} texto="Se calcula la comparación contra la referencia elegida. No se modifica ningún dato.">
           <Campo etiqueta="Incidente">
-            <select className="input" value={incId} onChange={(e) => setIncId(e.target.value)}><option value="">— selecciona —</option>{inc.data?.map((i) => <option key={i.id} value={i.id}>{i.id} · {i.criticidad} · {i.afectados.length} registros</option>)}</select>
+            <select className="input" value={incId} onChange={(e) => setIncId(e.target.value)}><option value="">— selecciona —</option>{inc.data?.map((i) => <option key={i.id} value={i.id}>{nombreIncidente(i)} · {i.criticidad} · {i.afectados.length} registros</option>)}</select>
           </Campo>
           <Campo etiqueta="Referencia de recuperación">
             <select className="input" value={ref} onChange={(e) => setRef(e.target.value)}><option value="HISTORIAL_PREVIO">Versión previa al incidente (historial protegido)</option><option value="CHECKPOINT">Lote inicial validado (checkpoint)</option></select>

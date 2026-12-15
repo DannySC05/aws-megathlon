@@ -59,7 +59,7 @@ describe('roles y reglas de negocio', () => {
   it('flujo operador → supervisor → Santa y rechazos por rol', async () => {
     const e = await entornoNormal();
     const s = await ops.crear(e.ctx, operador, nueva);
-    expect(s.id_solicitud).toMatch(/^APP-/);
+    expect(s.id_solicitud).toMatch(/^APP-\d{4}$/);
     expect(s.payload.estado_entrega).toBe('Pendiente');
     expect(s.gestion.aprobacion).toBe('PENDIENTE');
     // el operador no edita, ni avanza, ni aprueba, ni siquiera sobre su propia solicitud

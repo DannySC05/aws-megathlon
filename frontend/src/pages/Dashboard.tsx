@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Globe, type CiudadMapa } from '../components/Globe';
 import { Badge, ErrorBox, Spinner, Vacio } from '../components/ui';
 import { api } from '../lib/api';
-import { COLOR_ESTADO, ESTADOS, ETIQUETA, fechaHora, hace, nf } from '../lib/format';
+import { COLOR_ESTADO, ESTADOS, ETIQUETA, fechaHora, hace, idCorto, nf } from '../lib/format';
 import { useStore } from '../lib/store';
 import { useQuery } from '../lib/useQuery';
 import type { DashOp, Lista, Proteccion } from '../types';
@@ -64,7 +64,7 @@ export function Dashboard() {
   const [sel, setSel] = useState<string>();
   const d = useQuery(() => api.get<DashOp>('/dashboard/operacion', { pais, estado }), [pais, estado], { cada: 30_000 });
   const todos = useQuery(() => api.get<DashOp>('/dashboard/operacion'), []);
-  const mapa = useQuery(() => api.get<{ ciudades: CiudadMapa[] }>('/mapa/resumen', { estado }), [estado], { cada: 60_000 });
+  const mapa = useQuery(() => api.get<{ ciudades: CiudadMapa[] }>('/mapa/resumen', { estado, pais }), [estado, pais], { cada: 60_000 });
   const prot = useQuery(() => api.get<Proteccion>('/dashboard/proteccion'), [], { cada: 15_000, activo: santa });
   const recientes = useQuery(() => api.get<Lista>('/solicitudes', { orden: 'fecha_solicitud:desc', pageSize: 6 }), [], { activo: !santa });
 
@@ -78,7 +78,7 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <label><span className="label">País</span><select className="input !w-44" value={pais} onChange={(e) => setPais(e.target.value)}><option value="">Todos</option>{(todos.data?.por_pais ?? []).map((p) => <option key={p.pais}>{p.pais}</option>)}</select></label>
+        <label><span className="label">País</span><select className="input !w-44" value={pais} onChange={(e) => (setSel(undefined), setPais(e.target.value))}><option value="">Todos</option>{(todos.data?.por_pais ?? []).map((p) => <option key={p.pais}>{p.pais}</option>)}</select></label>
         <label><span className="label">Estado de entrega</span><select className="input !w-48" value={estado} onChange={(e) => setEstado(e.target.value)}><option value="">Todos</option>{ESTADOS.map((e) => <option key={e} value={e}>{ETIQUETA[e]}</option>)}</select></label>
         <p className="ml-auto text-xs text-slate-400" aria-live="polite">Observado: {fechaHora(x.observado_en)} · las consultas no son una fotografía atómica</p>
       </div>
@@ -103,7 +103,7 @@ export function Dashboard() {
             <ul className="absolute left-3 top-2 z-10 space-y-1 rounded-xl border border-noche-600 bg-noche-900/85 p-2.5 text-xs">
               {ESTADOS.map((e) => <li key={e} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[e] }} />{ETIQUETA[e]}</li>)}
             </ul>
-            {mapa.data ? <Globe ciudades={mapa.data.ciudades} filtro={estado} seleccion={sel} onSelect={(c) => setSel(`${c.pais}|${c.ciudad}`)} modo={modo} alto={420} /> : <Spinner />}
+            {mapa.data ? <Globe ciudades={mapa.data.ciudades} filtro={estado} seleccion={sel} onSelect={(c) => setSel(`${c.pais}|${c.ciudad}`)} modo={modo} alto={420} enfocar={pais} /> : <Spinner />}
             {seleccionada && (
               <div className="absolute bottom-3 right-3 max-w-[230px] rounded-xl border border-noche-600 bg-noche-900/90 p-3 text-xs">
                 <p className="text-sm font-semibold">{seleccionada.ciudad}, {seleccionada.pais}</p>
@@ -121,7 +121,7 @@ export function Dashboard() {
               <h2 className="card-title">⛨ Centro de seguridad</h2>
               {!prot.data ? (prot.error ? <ErrorBox error={prot.error} /> : <Spinner />) : prot.data.incidentes.ultimo && prot.data.incidentes.ultimo.estado !== 'RESUELTO' ? (
                 <a href="#/seguridad" className="block rounded-xl border border-red-600/50 bg-red-950/50 p-3 hover:bg-red-900/40">
-                  <div className="flex items-center gap-2"><Badge color={prot.data.incidentes.ultimo.criticidad === 'ALTA' ? 'rojo' : 'naranja'}>{prot.data.incidentes.ultimo.criticidad}</Badge><span className="text-sm font-semibold">Incidente detectado</span></div>
+                  <div className="flex items-center gap-2"><Badge color={prot.data.incidentes.ultimo.criticidad === 'ALTA' ? 'rojo' : 'naranja'}>{prot.data.incidentes.ultimo.criticidad}</Badge><span className="text-sm font-semibold">Incidente #{prot.data.incidentes.ultimo.numero} detectado</span></div>
                   <p className="mt-1 text-xs text-slate-300">{prot.data.incidentes.ultimo.motivo}</p>
                   <p className="mt-1 text-xs text-slate-400">{prot.data.incidentes.ultimo.afectados.length} registros · {hace(prot.data.incidentes.ultimo.creado_en)}</p>
                 </a>
@@ -153,12 +153,12 @@ export function Dashboard() {
             !prot.data ? <Spinner /> : prot.data.actividad.length === 0 ? <Vacio texto="Sin cambios registrados." /> : (
               <ul className="space-y-2 text-sm">
                 {prot.data.actividad.slice(0, 6).map((a) => (
-                  <li key={a.id + a.ts} className="flex items-center gap-2"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${a.autorizado ? 'bg-emerald-400' : 'bg-red-500'}`} /><span className="flex-1 truncate">{a.autorizado ? '' : '⚠ '}{a.tipo === 'INSERT' ? 'Alta' : a.tipo === 'REMOVE' ? 'Eliminación' : 'Modificación'} · {a.id}{a.autorizado ? '' : ' (escritura directa)'}</span><span className="shrink-0 text-xs text-slate-400">{hace(a.ts)}</span></li>
+                  <li key={a.id + a.ts} className="flex items-center gap-2"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${a.autorizado ? 'bg-emerald-400' : 'bg-red-500'}`} /><span className="flex-1 truncate">{a.autorizado ? '' : '⚠ '}{a.tipo === 'INSERT' ? 'Alta' : a.tipo === 'REMOVE' ? 'Eliminación' : 'Modificación'} · {idCorto(a.id)}{a.autorizado ? '' : ' (escritura directa)'}</span><span className="shrink-0 text-xs text-slate-400">{hace(a.ts)}</span></li>
                 ))}
               </ul>
             )
           ) : !recientes.data ? <Spinner /> : (
-            <ul className="space-y-2 text-sm">{recientes.data.items.map((s) => <li key={s.id_solicitud} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[s.payload.estado_entrega] }} /><span className="flex-1 truncate">{s.id_solicitud} · {s.payload.ciudad}</span><span className="text-xs text-slate-400">{s.payload.fecha_solicitud}</span></li>)}</ul>
+            <ul className="space-y-2 text-sm">{recientes.data.items.map((s) => <li key={s.id_solicitud} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[s.payload.estado_entrega] }} /><span className="flex-1 truncate">{idCorto(s.id_solicitud)} · {s.payload.ciudad}</span><span className="text-xs text-slate-400">{s.payload.fecha_solicitud}</span></li>)}</ul>
           )}
         </section>
         <section className="card">

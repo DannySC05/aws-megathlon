@@ -30,9 +30,11 @@ export function autenticar(e: EntradaAuth): Usuario {
   }
   const c = e.claims;
   if (!c?.sub) throw noAutenticado();
-  if (c.token_use && c.token_use !== 'access') throw new AppError(401, 'TOKEN_INVALIDO', 'Se requiere un access token.');
+  // API Gateway ya validó firma, emisor y audiencia (cliente de la app). Se aceptan el access token y el ID token;
+  // el ID token trae el correo, que es lo que se muestra como autor de cada cambio.
+  if (c.token_use && c.token_use !== 'access' && c.token_use !== 'id') throw new AppError(401, 'TOKEN_INVALIDO', 'Token de Cognito no válido para la API.');
   const grupos = gruposDe(c['cognito:groups']);
   const rol = ROLES.find((r) => grupos.includes(r)) as Rol | undefined; // prioridad: SANTA > SUPERVISOR > OPERADOR
   if (!rol) throw prohibido('Tu usuario no pertenece a ningún grupo de la aplicación.');
-  return { sub: String(c.sub), usuario: String(c.username ?? c['cognito:username'] ?? c.sub), rol };
+  return { sub: String(c.sub), usuario: String(c.email ?? c.username ?? c['cognito:username'] ?? c.sub), rol };
 }

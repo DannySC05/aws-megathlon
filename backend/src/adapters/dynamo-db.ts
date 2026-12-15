@@ -36,7 +36,8 @@ export function condicion(conds?: Cond[]) {
       }
     }
   });
-  names['#pk'] = 'pk';
+  // DynamoDB rechaza alias declarados y no usados: #pk solo si alguna condición lo referencia.
+  if (partes.some((x) => x.includes('#pk'))) names['#pk'] = 'pk';
   return {
     ConditionExpression: partes.join(' AND '),
     ExpressionAttributeNames: names,

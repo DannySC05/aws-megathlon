@@ -12,6 +12,8 @@ export interface CiudadMapa {
   solicitudes: number;
   unidades: number;
   por_estado: Record<Estado, number>;
+  /** 'pais': ciudad fuera del catálogo, ubicada en el centro aproximado del país. */
+  precision?: 'ciudad' | 'pais';
 }
 
 const paises = feature(world as any, (world as any).objects.countries) as any;
@@ -27,7 +29,7 @@ function dominante(c: CiudadMapa, filtro?: string): string {
 }
 
 /** Globo 3D / mapa 2D interactivo (sin teselas externas). Los puntos son el centro urbano aproximado, no GPS. */
-export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, rutas = true }: { ciudades: CiudadMapa[]; filtro?: string; seleccion?: string; onSelect: (c: CiudadMapa) => void; modo: '3d' | '2d'; alto?: number; rutas?: boolean }) {
+export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, rutas = true, enfocar }: { ciudades: CiudadMapa[]; filtro?: string; seleccion?: string; onSelect: (c: CiudadMapa) => void; modo: '3d' | '2d'; alto?: number; rutas?: boolean; enfocar?: string }) {
   const [rot, setRot] = useState<[number, number]>([60, -15]);
   const [zoom, setZoom] = useState(1);
   const arrastre = useRef<{ x: number; y: number; r: [number, number] } | null>(null);
@@ -58,6 +60,15 @@ export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, r
     if (c) setRot([-c.lon, Math.max(-60, Math.min(60, -c.lat))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seleccion, modo]);
+
+  // Al filtrar por país, el globo gira hacia el centro de sus ciudades.
+  useEffect(() => {
+    if (modo !== '3d' || !enfocar || !ciudades.length) return;
+    const lon = ciudades.reduce((a, c) => a + c.lon, 0) / ciudades.length;
+    const lat = ciudades.reduce((a, c) => a + c.lat, 0) / ciudades.length;
+    setRot([-lon, Math.max(-60, Math.min(60, -lat))]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enfocar, ciudades, modo]);
 
   const centro: [number, number] = [-rot[0], -rot[1]];
   const visible = (c: CiudadMapa) => modo === '2d' || geoDistance([c.lon, c.lat], centro) < Math.PI / 2 - 0.02;
@@ -115,8 +126,8 @@ export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, r
         return (
           <g key={id} transform={`translate(${p[0]},${p[1]})`} className="cursor-pointer" onPointerDown={(e) => e.stopPropagation()} onClick={() => onSelect(c)} tabIndex={0} role="button" aria-label={`${c.ciudad}, ${c.pais}: ${c.solicitudes} solicitudes`} onKeyDown={(e) => e.key === 'Enter' && onSelect(c)}>
             {sel && <circle r={r + 6} fill="none" stroke="#fff" strokeWidth={1.5} />}
-            <circle r={r} fill={dominante(c, filtro)} fillOpacity={0.9} stroke="#0a1230" strokeWidth={1} filter="url(#brillo)" />
-            <title>{`${c.ciudad}, ${c.pais} · ${c.solicitudes} solicitudes · ${c.unidades} unidades`}</title>
+            <circle r={r} fill={dominante(c, filtro)} fillOpacity={0.9} stroke={c.precision === 'pais' ? '#fff' : '#0a1230'} strokeWidth={c.precision === 'pais' ? 1.5 : 1} strokeDasharray={c.precision === 'pais' ? '2 2' : undefined} filter="url(#brillo)" />
+            <title>{`${c.ciudad}, ${c.pais} · ${c.solicitudes} solicitudes · ${c.unidades} unidades${c.precision === 'pais' ? ' · ubicación aproximada (centro del país)' : ''}`}</title>
           </g>
         );
       })}
