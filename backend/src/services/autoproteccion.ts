@@ -15,6 +15,9 @@ import { crearPlan } from './planes';
 export interface Autoproteccion {
   contener: boolean;
   recuperar: boolean;
+  /** Umbral y ventana de la regla de borrado masivo; null = valor del despliegue. */
+  umbral: number | null;
+  ventana: number | null;
   revision: number;
   actor: string | null;
   ts: string | null;
@@ -24,7 +27,7 @@ const SISTEMA: Usuario = { sub: 'ESCUDO', usuario: 'ESCUDO', rol: 'SANTA' };
 
 export async function leerAuto(ctx: Ctx): Promise<Autoproteccion> {
   const c = await ctx.db.table('configuracion').get('AUTOPROTECCION', 'A');
-  return { contener: c ? c.contener !== false : true, recuperar: c ? c.recuperar === true : false, revision: Number(c?.revision) || 0, actor: c?.actor ?? null, ts: c?.ts ?? null };
+  return { contener: c ? c.contener !== false : true, recuperar: c ? c.recuperar === true : false, umbral: c?.umbral ? Number(c.umbral) : null, ventana: c?.ventana ? Number(c.ventana) : null, revision: Number(c?.revision) || 0, actor: c?.actor ?? null, ts: c?.ts ?? null };
 }
 
 export async function cambiarAuto(ctx: Ctx, u: Usuario, body: any) {
@@ -34,12 +37,19 @@ export async function cambiarAuto(ctx: Ctx, u: Usuario, body: any) {
     contener: typeof body?.contener === 'boolean' ? body.contener : actual.contener,
     recuperar: typeof body?.recuperar === 'boolean' ? body.recuperar : actual.recuperar,
   };
-  if (typeof body?.contener !== 'boolean' && typeof body?.recuperar !== 'boolean') throw invalido('Indica "contener" y/o "recuperar" (true/false).');
+  const num = (v: unknown, campo: string, min: number, max: number, previo: number | null) => {
+    if (v === undefined) return previo;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw invalido(`"${campo}" debe ser un entero entre ${min} y ${max}.`);
+    return v;
+  };
+  const umbral = num(body?.umbral, 'umbral', 1, 100, actual.umbral);
+  const ventana = num(body?.ventana, 'ventana', 5, 600, actual.ventana);
+  if (typeof body?.contener !== 'boolean' && typeof body?.recuperar !== 'boolean' && body?.umbral === undefined && body?.ventana === undefined) throw invalido('Indica "contener", "recuperar", "umbral" y/o "ventana".');
   if (Number(body?.revision_esperada ?? actual.revision) !== actual.revision) throw conflicto('La configuración cambió mientras decidías; recarga y repite.', 'CONFLICTO_REVISION');
-  const item = { pk: 'AUTOPROTECCION', sk: 'A', ...nuevo, revision: actual.revision + 1, actor: u.usuario, ts: iso(ctx) };
+  const item = { pk: 'AUTOPROTECCION', sk: 'A', ...nuevo, ...(umbral ? { umbral } : {}), ...(ventana ? { ventana } : {}), revision: actual.revision + 1, actor: u.usuario, ts: iso(ctx) };
   await ctx.db.table('configuracion').put({ ...item }, undefined);
   await ctx.db.table('configuracion').put({ ...item, sk: `EV#${String(item.revision).padStart(6, '0')}` }, [{ kind: 'absent' }]);
-  return { contener: item.contener, recuperar: item.recuperar, revision: item.revision, actor: item.actor, ts: item.ts };
+  return { contener: item.contener, recuperar: item.recuperar, umbral, ventana, revision: item.revision, actor: item.actor, ts: item.ts };
 }
 
 export type ResultadoContencion = 'ACTIVADA' | 'YA_SEGURO' | 'DESACTIVADA' | 'ERROR';

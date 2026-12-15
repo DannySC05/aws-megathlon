@@ -27,7 +27,7 @@ export function Seguridad() {
   const [ocupado, setOcupado] = useState(false);
   const [sab, setSab] = useState<string>();
 
-  const cambiarAuto = async (cambio: { contener?: boolean; recuperar?: boolean }) => {
+  const cambiarAuto = async (cambio: { contener?: boolean; recuperar?: boolean; umbral?: number; ventana?: number }) => {
     try {
       await api.put('/autoproteccion', { ...cambio, revision_esperada: prot.data?.autoproteccion.revision });
       avisar('ok', 'Autoprotección actualizada.');
@@ -93,6 +93,11 @@ export function Seguridad() {
               <button role="switch" aria-checked={p.autoproteccion.recuperar} aria-label="Recuperación automática" className={`btn !min-h-0 !py-1 ${p.autoproteccion.recuperar ? 'btn-primary' : ''}`} onClick={() => void cambiarAuto({ recuperar: !p.autoproteccion.recuperar })}>{p.autoproteccion.recuperar ? 'ACTIVADA' : 'Desactivada'}</button>
             </li>
           </ul>
+          <form className="mt-3 flex flex-wrap items-end gap-2 text-xs" onSubmit={(ev) => { ev.preventDefault(); const f = new FormData(ev.currentTarget); void cambiarAuto({ umbral: Number(f.get('umbral')), ventana: Number(f.get('ventana')) }); }}>
+            <label>Eliminaciones para ALTA<input name="umbral" type="number" min={1} max={100} defaultValue={p.autoproteccion.umbral ?? 3} key={`u${p.autoproteccion.revision}`} className="input !w-20" /></label>
+            <label>Ventana (s)<input name="ventana" type="number" min={5} max={600} defaultValue={p.autoproteccion.ventana ?? 30} key={`v${p.autoproteccion.revision}`} className="input !w-20" /></label>
+            <button className="btn !min-h-0 !py-1" type="submit">Guardar</button>
+          </form>
           {p.autoproteccion.ts && <p className="mt-2 text-xs text-slate-500">Último cambio: {persona(p.autoproteccion.actor)} · {fechaHora(p.autoproteccion.ts)}</p>}
         </section>
         <section className="card">

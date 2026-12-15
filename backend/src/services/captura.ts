@@ -1,5 +1,5 @@
 import { canonical } from '../domain/hash';
-import { contener } from './autoproteccion';
+import { contener, leerAuto } from './autoproteccion';
 import { notificarIncidente } from './notificaciones';
 import { CondFailed, type Ctx, type EventoCambio, type Item } from '../ports';
 
@@ -102,7 +102,9 @@ export async function procesarEvento(ctx: Ctx, ev: EventoCambio): Promise<Result
 async function evaluarDetector(ctx: Ctx, ev: EventoCambio, autorizado: boolean) {
   if (autorizado) return;
   const inc = ctx.db.table('incidentes');
-  const { umbralEliminaciones, ventanaSegundos } = ctx.cfg;
+  const auto = await leerAuto(ctx); // Santa puede ajustar umbral y ventana sin redesplegar
+  const umbralEliminaciones = auto.umbral ?? ctx.cfg.umbralEliminaciones;
+  const ventanaSegundos = auto.ventana ?? ctx.cfg.ventanaSegundos;
   if (ev.kind === 'REMOVE') {
     // Ventana DESLIZANTE: cuenta las eliminaciones no autorizadas de los últimos N segundos desde este evento.
     // Los marcadores se agrupan por bloques de N segundos solo para consultarlos (bloque actual + anterior).

@@ -83,4 +83,13 @@ describe('autoprotección parametrizable', () => {
     expect(d.ataques[0]).toMatchObject({ estado: 'ABIERTO' });
     expect(typeof d.ataques[0].lat).toBe('number');
   });
+
+  it('Santa ajusta el umbral: con 1, una sola eliminación abre un incidente ALTA', async () => {
+    const e = await entornoNormal({ contener: false, recuperar: false });
+    await expect(auto.cambiarAuto(e.ctx, santa, { umbral: 0 })).rejects.toThrow();
+    await auto.cambiarAuto(e.ctx, santa, { umbral: 1 });
+    const [f] = await filas(e, 1);
+    await borrarDirecto(e, [f.pk]);
+    expect((await planes.listarIncidentes(e.ctx, santa)).some((i) => i.criticidad === 'ALTA')).toBe(true);
+  });
 });
