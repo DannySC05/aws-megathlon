@@ -1,13 +1,13 @@
 # Infraestructura
 
-`template.yaml` (SAM/CloudFormation, `us-east-1`) define toda la arquitectura v5: DynamoDB ×6, S3 ×2 (bóveda con Object Lock), Cognito (pool, cliente público PKCE, dominio, 3 grupos), API Gateway HTTP API con autorizador JWT, 6 Lambdas con rol propio, mapeo de Streams con reintentos acotados y destino de fallos en S3, Step Functions Standard, alarmas de CloudWatch y Amplify Hosting.
+`template.yaml` (SAM/CloudFormation, `us-east-1`) define toda la arquitectura v5.1: DynamoDB ×6, S3 ×2 (bóveda con Object Lock), Cognito (pool, cliente público con login propio y PKCE, dominio, 3 grupos), API Gateway HTTP API con autorizador JWT, 6 Lambdas con rol propio, mapeo de Streams con reintentos acotados y destino de fallos en S3, Step Functions Standard, tema de Amazon SNS para alertas, alarmas de CloudWatch y Amplify Hosting.
 
 ```powershell
 cfn-lint template.yaml                   # validación estática (pip install cfn-lint)
 ..\scripts\desplegar.ps1 -AwsProfile <tu-perfil>
 ```
 
-Estado real: la plantilla **está validada con cfn-lint y probada contra el router (`backend/test/infraestructura.test.ts`) pero no se ha desplegado desde este repositorio**; hacerlo requiere una cuenta AWS propia. Ver `docs/DESPLIEGUE_AWS.md`.
+Estado: **desplegada en `us-east-1`** (pila `northpole-megathlon`, app en https://main.d2iylwvw99kyjf.amplifyapp.com). La plantilla se valida con cfn-lint y una prueba comprueba que publica exactamente las rutas del router (`backend/test/infraestructura.test.ts`). Parámetro `CorreoAlertas`: correo que recibe las alertas de SNS.
 
 Notas:
 

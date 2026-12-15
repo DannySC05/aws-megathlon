@@ -9,7 +9,7 @@ src/
   adapters/    memory-db · local-evidence · local-workflow   |   dynamo-db · s3-evidence · sfn-workflow
   handlers/    6 Lambdas (operaciones, administracion, planes, verificacion, captura, recuperacion)
   local/       servidor HTTP local (puerto 8787), importador CLI, generador OpenAPI
-  router.ts    tabla única de rutas (fuente de docs/API.md, de la plantilla SAM y de los permisos por Lambda)
+  router.ts    tabla única de rutas (fuente de la documentación OpenAPI, de la plantilla SAM y de los permisos por Lambda)
 ```
 
 ## Comandos
@@ -21,10 +21,10 @@ npm run dev               # API local en http://localhost:8787/api/v1 (Authoriza
 npm test                  # vitest
 npm run typecheck
 npm run build:lambdas     # esbuild → ../infraestructura/build/<función>/index.mjs
-npm run docs:api          # regenera docs/API.md y docs/openapi.json
+npm run docs:api          # genera la documentación de la API (API.md y openapi.json en ../docs, solo local)
 ```
 
-Variables: [`../docs/VARIABLES_ENTORNO.md`](../docs/VARIABLES_ENTORNO.md). Copia `.env.example` solo como referencia: el backend lee `process.env`, no carga archivos `.env`.
+Variables: ver [`.env.example`](.env.example) (solo como referencia: el backend lee `process.env`, no carga archivos `.env`). En AWS las inyecta la plantilla SAM en cada Lambda.
 
 ## Decisiones que conviene conocer
 
