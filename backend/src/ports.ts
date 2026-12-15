@@ -61,10 +61,16 @@ export interface AppConfig {
   ventanaSegundos: number;
 }
 
+/** Aviso a personas (correo vía Amazon SNS en AWS; consola en local). Un fallo al avisar nunca detiene la captura. */
+export interface Notificador {
+  publicar(n: { asunto: string; mensaje: string; criticidad: string }): Promise<void>;
+}
+
 export interface Ctx {
   db: Db;
   evidence: Evidence;
   workflow: Workflow;
+  notificador?: Notificador;
   cfg: AppConfig;
   now(): Date;
   uuid(): string;

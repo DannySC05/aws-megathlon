@@ -6,6 +6,7 @@ import { LocalWorkflow } from './adapters/local-workflow';
 import { MemoryDb } from './adapters/memory-db';
 import { S3Evidence } from './adapters/s3-evidence';
 import { SfnWorkflow } from './adapters/sfn-workflow';
+import { ConsolaNotificador, SnsNotificador } from './adapters/sns-notificador';
 import type { AppConfig, Ctx, Db, Evidence, EventoCambio, Workflow } from './ports';
 import { procesarEvento } from './services/captura';
 
@@ -52,7 +53,8 @@ export function construirContexto(env: Env = process.env): Ctx {
 
   workflow = (env.WORKFLOW_PROVIDER ?? 'local') === 'stepfunctions' ? new SfnWorkflow(requerido(env, 'STATE_MACHINE_ARN')) : local;
 
-  const ctx: Ctx = { db, evidence, workflow, cfg, now: () => new Date(), uuid: () => randomUUID() };
+  const notificador = env.TOPIC_INCIDENTES ? new SnsNotificador(env.TOPIC_INCIDENTES) : cfg.entorno === 'local' ? new ConsolaNotificador() : undefined;
+  const ctx: Ctx = { db, evidence, workflow, notificador, cfg, now: () => new Date(), uuid: () => randomUUID() };
   local.ctx = ctx;
   return ctx;
 }

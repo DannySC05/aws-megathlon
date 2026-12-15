@@ -1,4 +1,5 @@
 import { canonical } from '../domain/hash';
+import { notificarIncidente } from './notificaciones';
 import { CondFailed, type Ctx, type EventoCambio, type Item } from '../ports';
 
 const PREF_AUTORIZADOS = ['OP-', 'IMPORTACION:', 'RESCATE:'];
@@ -31,6 +32,7 @@ async function abrirIncidente(ctx: Ctx, inc: Item) {
   const t = ctx.db.table('incidentes');
   const previo = await t.get(inc.pk, 'A');
   await t.put({ ...inc, sk: 'A', estado: previo?.estado ?? 'ABIERTO', creado_en: previo?.creado_en ?? inc.creado_en });
+  if (!previo) await notificarIncidente(ctx, inc); // solo el primer aviso: los reintentos y nuevas filas de la misma ventana no repiten correo
 }
 
 export interface ResultadoCaptura {

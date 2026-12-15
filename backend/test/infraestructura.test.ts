@@ -47,6 +47,6 @@ describe('plantilla SAM ↔ tabla de rutas', () => {
 
   it('no incluye credenciales ni recursos fuera de alcance', () => {
     expect(plantilla).not.toMatch(/AKIA[0-9A-Z]{16}/);
-    for (const t of ['AWS::EC2::', 'AWS::SNS::', 'AWS::Scheduler', 'AWS::Events::Rule', 'AWS::SQS::']) expect(plantilla).not.toContain(t);
+    for (const t of ['AWS::EC2::', 'AWS::Scheduler', 'AWS::Events::Rule', 'AWS::SQS::']) expect(plantilla).not.toContain(t);
   });
 });

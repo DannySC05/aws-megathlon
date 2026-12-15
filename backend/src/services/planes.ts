@@ -3,6 +3,7 @@ import { exigir } from '../domain/rules';
 import type { Usuario } from '../domain/types';
 import { CondFailed, type Ctx, type Item } from '../ports';
 import { estadoCaptura } from './captura';
+import { notificarIncidente } from './notificaciones';
 import { iso, obtenerSolicitud, LIMITE_PLAN } from './common';
 import { cargarReferencias, hashDe, huellaPlan, mismoAgregado, planPk, revSk, type Accion, type TipoReferencia } from './rescate-comun';
 
@@ -54,6 +55,7 @@ export async function reportarIncidente(ctx: Ctx, u: Usuario, body: any) {
     { pk: id, sk: 'A', tipo: 'MANUAL', criticidad: crit, motivo, regla: { reportado_por: u.usuario }, afectados: [...new Set(ids as string[])].sort(), creado_en: iso(ctx), estado: 'ABIERTO', cobertura: 'Reporte manual de Santa' },
     [{ kind: 'absent' }],
   );
+  await notificarIncidente(ctx, (await ctx.db.table('incidentes').get(id, 'A'))!);
   return obtenerIncidente(ctx, u, id);
 }
 
