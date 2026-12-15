@@ -65,7 +65,7 @@ export function Dashboard() {
   const d = useQuery(() => api.get<DashOp>('/dashboard/operacion', { pais, estado }), [pais, estado], { cada: 30_000 });
   const todos = useQuery(() => api.get<DashOp>('/dashboard/operacion'), []);
   const mapa = useQuery(() => api.get<{ ciudades: CiudadMapa[] }>('/mapa/resumen', { estado, pais }), [estado, pais], { cada: 60_000 });
-  const prot = useQuery(() => api.get<Proteccion>('/dashboard/proteccion'), [], { cada: 15_000, activo: santa });
+  const prot = useQuery(() => api.get<Proteccion>('/dashboard/proteccion'), [], { cada: 5_000, activo: santa });
   const recientes = useQuery(() => api.get<Lista>('/solicitudes', { orden: 'fecha_solicitud:desc', pageSize: 6 }), [], { activo: !santa });
 
   if (d.error) return <ErrorBox error={d.error} reintentar={d.recargar} />;
@@ -103,7 +103,10 @@ export function Dashboard() {
             <ul className="absolute left-3 top-2 z-10 space-y-1 rounded-xl border border-noche-600 bg-noche-900/85 p-2.5 text-xs">
               {ESTADOS.map((e) => <li key={e} className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR_ESTADO[e] }} />{ETIQUETA[e]}</li>)}
             </ul>
-            {mapa.data ? <Globe ciudades={mapa.data.ciudades} filtro={estado} seleccion={sel} onSelect={(c) => setSel(`${c.pais}|${c.ciudad}`)} modo={modo} alto={420} enfocar={pais} /> : <Spinner />}
+            {(prot.data?.ataques ?? []).some((a) => a.estado !== 'RESUELTO') && (
+              <div role="alert" className="absolute right-3 top-2 z-10 animate-pulse rounded-lg border border-red-500 bg-red-950/90 px-3 py-1.5 text-xs font-bold text-red-200">⚠ Ataque en curso: {(prot.data?.ataques ?? []).filter((a) => a.estado !== 'RESUELTO').length} ciudades afectadas</div>
+            )}
+            {mapa.data ? <Globe ciudades={mapa.data.ciudades} filtro={estado} seleccion={sel} onSelect={(c) => setSel(`${c.pais}|${c.ciudad}`)} modo={modo} alto={420} enfocar={pais} ataques={prot.data?.ataques ?? []} /> : <Spinner />}
             {seleccionada && (
               <div className="absolute bottom-3 right-3 max-w-[230px] rounded-xl border border-noche-600 bg-noche-900/90 p-3 text-xs">
                 <p className="text-sm font-semibold">{seleccionada.ciudad}, {seleccionada.pais}</p>

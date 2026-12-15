@@ -27,6 +27,15 @@ export function Seguridad() {
   const [ocupado, setOcupado] = useState(false);
   const [sab, setSab] = useState<string>();
 
+  const cambiarAuto = async (cambio: { contener?: boolean; recuperar?: boolean }) => {
+    try {
+      await api.put('/autoproteccion', { ...cambio, revision_esperada: prot.data?.autoproteccion.revision });
+      avisar('ok', 'Autoprotección actualizada.');
+      prot.recargar();
+    } catch (e) {
+      avisar('error', errorTexto(e));
+    }
+  };
   const recargar = () => void Promise.all([prot.recargar(), inc.recargar(), lote.recargar(), modo.recargar()]);
 
   const validar = async () => {
@@ -63,13 +72,28 @@ export function Seguridad() {
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
         <section className="card">
           <h2 className="card-title">Modo de la aplicación</h2>
           <Badge color={m.modo === 'NORMAL' ? 'verde' : 'naranja'}>{m.modo}</Badge>
           <p className="mt-2 text-xs text-slate-400">{m.modo === 'SEGURO' ? 'Las escrituras de la app están bloqueadas (423). Úsalo durante un incidente o un rescate.' : 'La app acepta cambios autorizados.'}</p>
           <p className="mt-1 text-xs text-slate-500">Último cambio: {m.actor ? persona(m.actor) : 'inicial'} · {fechaHora(m.ts)} · {m.motivo}</p>
           <button className="btn mt-3" onClick={() => setCambiarModo(true)}>{m.modo === 'NORMAL' ? 'Activar modo seguro' : 'Volver a modo normal'}</button>
+        </section>
+        <section className="card">
+          <h2 className="card-title">Autoprotección del escudo</h2>
+          <p className="mb-2 text-xs text-slate-400">Tú decides cuánto actúa el escudo por su cuenta. Puedes cambiarlo cuando quieras.</p>
+          <ul className="space-y-3 text-sm">
+            <li className="flex items-start justify-between gap-3">
+              <span>Contención automática<span className="block text-xs text-slate-400">Un incidente ALTA activa solo el modo seguro.</span></span>
+              <button role="switch" aria-checked={p.autoproteccion.contener} aria-label="Contención automática" className={`btn !min-h-0 !py-1 ${p.autoproteccion.contener ? 'btn-primary' : ''}`} onClick={() => void cambiarAuto({ contener: !p.autoproteccion.contener })}>{p.autoproteccion.contener ? 'ACTIVADA' : 'Desactivada'}</button>
+            </li>
+            <li className="flex items-start justify-between gap-3">
+              <span>Recuperación automática<span className="block text-xs text-slate-400">Si se elimina una o varias filas sin autorización, el escudo las recrea desde la bóveda sin esperar tu aprobación.</span></span>
+              <button role="switch" aria-checked={p.autoproteccion.recuperar} aria-label="Recuperación automática" className={`btn !min-h-0 !py-1 ${p.autoproteccion.recuperar ? 'btn-primary' : ''}`} onClick={() => void cambiarAuto({ recuperar: !p.autoproteccion.recuperar })}>{p.autoproteccion.recuperar ? 'ACTIVADA' : 'Desactivada'}</button>
+            </li>
+          </ul>
+          {p.autoproteccion.ts && <p className="mt-2 text-xs text-slate-500">Último cambio: {persona(p.autoproteccion.actor)} · {fechaHora(p.autoproteccion.ts)}</p>}
         </section>
         <section className="card">
           <h2 className="card-title">Estado del escudo</h2>

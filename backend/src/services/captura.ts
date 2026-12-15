@@ -1,4 +1,5 @@
 import { canonical } from '../domain/hash';
+import { contener } from './autoproteccion';
 import { notificarIncidente } from './notificaciones';
 import { CondFailed, type Ctx, type EventoCambio, type Item } from '../ports';
 
@@ -32,13 +33,19 @@ async function abrirIncidente(ctx: Ctx, inc: Item) {
   const t = ctx.db.table('incidentes');
   const previo = await t.get(inc.pk, 'A');
   await t.put({ ...inc, sk: 'A', estado: previo?.estado ?? 'ABIERTO', creado_en: previo?.creado_en ?? inc.creado_en });
-  if (!previo) await notificarIncidente(ctx, inc); // solo el primer aviso: los reintentos y nuevas filas de la misma ventana no repiten correo
+  if (!previo) {
+    // Contención automática (si Santa la tiene activada): el escudo bloquea las escrituras de la app ANTES de avisar.
+    const contencion = inc.criticidad === 'ALTA' ? await contener(ctx, inc) : undefined;
+    await notificarIncidente(ctx, inc, contencion); // solo el primer aviso: los reintentos y nuevas filas de la misma ventana no repiten correo
+  }
 }
 
 export interface ResultadoCaptura {
   historial: 'NUEVO' | 'DUPLICADO';
   archivo: 'ARCHIVADO' | 'PENDIENTE';
   autorizado: boolean;
+  /** Fila eliminada sin autorización y ya archivada: candidata a la recuperación automática. */
+  eliminadaSinAutorizacion: boolean;
 }
 
 /**
@@ -89,7 +96,7 @@ export async function procesarEvento(ctx: Ctx, ev: EventoCambio): Promise<Result
     item = { ...item, estado_archivo: 'ARCHIVADO', evidencia: ref };
     await hist.put(item);
   }
-  return { historial: resultado, archivo: item.estado_archivo, autorizado };
+  return { historial: resultado, archivo: item.estado_archivo, autorizado, eliminadaSinAutorizacion: ev.kind === 'REMOVE' && !autorizado && item.estado_archivo === 'ARCHIVADO' };
 }
 
 async function evaluarDetector(ctx: Ctx, ev: EventoCambio, autorizado: boolean) {

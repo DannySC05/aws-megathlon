@@ -8,6 +8,7 @@ import { conectarStreamLocal } from '../src/context';
 import type { Ctx } from '../src/ports';
 import { importarDataset } from '../src/services/importacion';
 import * as admin from '../src/services/admin';
+import * as autoproteccion from '../src/services/autoproteccion';
 import * as ops from '../src/services/ops';
 
 export const CSV = join(__dirname, '..', '..', 'datos', 'dataset_navidad_2026.csv');
@@ -35,13 +36,14 @@ export function crearCtx() {
 }
 
 /** Entorno listo: CSV cargado, lote validado por Santa y modo NORMAL. */
-export async function entornoNormal() {
+export async function entornoNormal(auto: { contener: boolean; recuperar: boolean } = { contener: false, recuperar: false }) {
   const e = crearCtx();
   const r = await importarDataset(e.ctx, readFileSync(CSV));
   if (!r.ok) throw new Error('importación falló');
   await e.stream.drenar();
   await admin.validarLote(e.ctx, santa);
   await admin.cambiarModo(e.ctx, santa, { modo: 'NORMAL', motivo: 'Lote validado en pruebas', revision_esperada: 1 });
+  await autoproteccion.cambiarAuto(e.ctx, santa, auto);
   return e;
 }
 

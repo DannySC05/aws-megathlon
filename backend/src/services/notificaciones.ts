@@ -4,7 +4,7 @@ const TIPO: Record<string, string> = { ELIMINACIONES_MASIVAS: 'Borrado masivo', 
 const TIPO_TXT: Record<string, string> = { ELIMINACIONES_MASIVAS: 'Borrado masivo', MODIFICACION_SOSPECHOSA: 'Modificación directa', ALTA_DIRECTA: 'Alta directa', MANUAL: 'Reporte manual' };
 
 /** Avisa de un incidente NUEVO a quien esté suscrito (correo de Santa). Nunca lanza: un aviso fallido no debe frenar la captura. */
-export async function notificarIncidente(ctx: Ctx, inc: Item) {
+export async function notificarIncidente(ctx: Ctx, inc: Item, contencion?: 'ACTIVADA' | 'YA_SEGURO' | 'DESACTIVADA' | 'ERROR') {
   if (!ctx.notificador) return;
   const afectados = (inc.afectados as string[]) ?? [];
   const cuando = new Intl.DateTimeFormat('es-EC', { dateStyle: 'medium', timeStyle: 'short', timeZone: process.env.ZONA_HORARIA || 'America/Guayaquil' }).format(new Date(inc.creado_en));
@@ -20,8 +20,13 @@ export async function notificarIncidente(ctx: Ctx, inc: Item) {
     `Detectado:  ${cuando} (hora de Ecuador)`,
     `Referencia: ${inc.pk}`,
     '',
+    ...(contencion === 'ACTIVADA'
+      ? ['CONTENCIÓN AUTOMÁTICA: el escudo activó el modo SEGURO. La app ya no acepta escrituras ordinarias.', 'Cuando hayas revisado el incidente, vuelve al modo NORMAL desde el Centro de seguridad.', '']
+      : contencion === 'YA_SEGURO'
+        ? ['La aplicación ya estaba en modo SEGURO.', '']
+        : []),
     'Qué hacer: entra como Santa → Centro de seguridad → Preparar recuperación.',
-    'Nada se restaura sin tu aprobación; si lo ves necesario, activa el modo seguro.',
+    contencion === 'ACTIVADA' || contencion === 'YA_SEGURO' ? 'Nada se restaura sin tu aprobación, salvo que hayas activado la recuperación automática.' : 'Nada se restaura sin tu aprobación; si lo ves necesario, activa el modo seguro.',
     ...(url ? ['', url] : []),
     '',
     '— Aviso automático enviado por Amazon SNS. No responder a este correo.',

@@ -389,6 +389,12 @@ Resources:
             ApiId: !Ref Api
             Path: /api/v1/modo
             Method: PUT
+        PutAutoproteccion:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/autoproteccion
+            Method: PUT
         PostSolicitudesByIdDecision:
           Type: HttpApi
           Properties:
@@ -517,6 +523,10 @@ Resources:
       Handler: index.handler
       Timeout: 60
       Role: !GetAtt CapturaRol.Arn
+      Environment:
+        Variables:
+          WORKFLOW_PROVIDER: stepfunctions
+          STATE_MACHINE_ARN: !Ref RescateSM
 
   RecuperacionFn:
     Type: AWS::Serverless::Function
@@ -753,15 +763,34 @@ Resources:
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan]
                 Resource: [!GetAtt TablaHistorial.Arn, !GetAtt TablaIncidentes.Arn]
               - Effect: Allow
-                Action: [dynamodb:GetItem, dynamodb:Query]
+                Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
+                Resource: [!GetAtt TablaSolicitudes.Arn, !GetAtt TablaConfiguracion.Arn]
+              # Contención automática: solo puede escribir la clave MODO de Configuración (modo SEGURO).
+              - Effect: Allow
+                Action: [dynamodb:PutItem]
+                Resource: [!GetAtt TablaConfiguracion.Arn]
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys: [MODO]
+              # Recuperación automática: prepara y aprueba el plan en nombre del escudo y lanza el mismo workflow.
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query, dynamodb:Scan, dynamodb:ConditionCheckItem]
+                Resource: [!GetAtt TablaPlanes.Arn]
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:Query]
                 Resource: [!GetAtt TablaAprobaciones.Arn]
+              - Effect: Allow
+                Action: [states:StartExecution]
+                Resource: [!Ref RescateSM]
               - Effect: Allow
                 Action: [s3:PutObject]
                 Resource: [!Sub '${BucketBoveda.Arn}/*', !Sub '${BucketOperativo.Arn}/*']
               - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion]
+                Resource: [!Sub '${BucketBoveda.Arn}/*']
+              - Effect: Allow
                 Action: [sns:Publish]
                 Resource: [!Ref TemaAlertas]
-              # Destino OnFailure del mapeo de Streams: Lambda comprueba el bucket antes de aceptarlo.
               - Effect: Allow
                 Action: [s3:ListBucket, s3:GetBucketLocation]
                 Resource: [!GetAtt BucketOperativo.Arn]

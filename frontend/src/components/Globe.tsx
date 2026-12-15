@@ -3,6 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { feature } from 'topojson-client';
 import world from 'world-atlas/countries-110m.json';
 import { COLOR_ESTADO, ESTADOS, type Estado } from '../lib/format';
+import type { Ataque } from '../types';
+
+const COLOR_ATAQUE = { ABIERTO: '#ef4444', EN_RESCATE: '#f59e0b', RESUELTO: '#22c55e' } as const;
+const TXT_ATAQUE = { ABIERTO: 'ATAQUE EN CURSO', EN_RESCATE: 'RECUPERANDO', RESUELTO: 'RECUPERADO' } as const;
 
 export interface CiudadMapa {
   pais: string;
@@ -29,7 +33,7 @@ function dominante(c: CiudadMapa, filtro?: string): string {
 }
 
 /** Globo 3D / mapa 2D interactivo (sin teselas externas). Los puntos son el centro urbano aproximado, no GPS. */
-export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, rutas = true, enfocar }: { ciudades: CiudadMapa[]; filtro?: string; seleccion?: string; onSelect: (c: CiudadMapa) => void; modo: '3d' | '2d'; alto?: number; rutas?: boolean; enfocar?: string }) {
+export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, rutas = true, enfocar, ataques = [] }: { ataques?: Ataque[]; ciudades: CiudadMapa[]; filtro?: string; seleccion?: string; onSelect: (c: CiudadMapa) => void; modo: '3d' | '2d'; alto?: number; rutas?: boolean; enfocar?: string }) {
   const [rot, setRot] = useState<[number, number]>([60, -15]);
   const [zoom, setZoom] = useState(1);
   const arrastre = useRef<{ x: number; y: number; r: [number, number] } | null>(null);
@@ -69,6 +73,17 @@ export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, r
     setRot([-lon, Math.max(-60, Math.min(60, -lat))]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enfocar, ciudades, modo]);
+
+  // Cuando aparece un ataque nuevo, el globo gira hacia él (una vez por ciudad/estado).
+  const firmaAtaques = ataques.filter((a) => a.estado === 'ABIERTO').map((a) => `${a.pais}|${a.ciudad}`).sort().join(';');
+  const visto = useRef('');
+  useEffect(() => {
+    if (!firmaAtaques || firmaAtaques === visto.current) return;
+    visto.current = firmaAtaques;
+    const a = ataques.find((x) => x.estado === 'ABIERTO');
+    if (a && modo === '3d') setRot([-a.lon, Math.max(-60, Math.min(60, -a.lat))]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firmaAtaques, modo]);
 
   const centro: [number, number] = [-rot[0], -rot[1]];
   const visible = (c: CiudadMapa) => modo === '2d' || geoDistance([c.lon, c.lat], centro) < Math.PI / 2 - 0.02;
@@ -128,6 +143,31 @@ export function Globe({ ciudades, filtro, seleccion, onSelect, modo, alto = H, r
             {sel && <circle r={r + 6} fill="none" stroke="#fff" strokeWidth={1.5} />}
             <circle r={r} fill={dominante(c, filtro)} fillOpacity={0.9} stroke={c.precision === 'pais' ? '#fff' : '#0a1230'} strokeWidth={c.precision === 'pais' ? 1.5 : 1} strokeDasharray={c.precision === 'pais' ? '2 2' : undefined} filter="url(#brillo)" />
             <title>{`${c.ciudad}, ${c.pais} · ${c.solicitudes} solicitudes · ${c.unidades} unidades${c.precision === 'pais' ? ' · ubicación aproximada (centro del país)' : ''}`}</title>
+          </g>
+        );
+      })}
+      {ataques.filter((a) => modo === '2d' || geoDistance([a.lon, a.lat], centro) < Math.PI / 2 - 0.02).map((a) => {
+        const p = proj([a.lon, a.lat]);
+        if (!p) return null;
+        const col = COLOR_ATAQUE[a.estado];
+        const vivo = a.estado !== 'RESUELTO';
+        return (
+          <g key={`ata-${a.pais}${a.ciudad}`} transform={`translate(${p[0]},${p[1]})`} pointerEvents="none">
+            {[0, 0.8, 1.6].map((d) => (
+              <circle key={d} r={6} fill="none" stroke={col} strokeWidth={2}>
+                <animate attributeName="r" values={vivo ? '6;34' : '6;22'} dur={vivo ? '2.4s' : '3.2s'} begin={`${d}s`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0.95;0" dur={vivo ? '2.4s' : '3.2s'} begin={`${d}s`} repeatCount="indefinite" />
+              </circle>
+            ))}
+            <circle r={6} fill={col} stroke="#fff" strokeWidth={1.5} filter="url(#brillo)">
+              {vivo && <animate attributeName="opacity" values="1;0.35;1" dur="0.9s" repeatCount="indefinite" />}
+            </circle>
+            <g transform="translate(10,-14)">
+              <rect width={Math.max(92, a.ciudad.length * 6 + 26)} height={27} rx={4} fill="#0a1230" fillOpacity={0.92} stroke={col} />
+              <text x={6} y={11} fontSize={8} fontWeight={800} fill={col}>{TXT_ATAQUE[a.estado]}</text>
+              <text x={6} y={22} fontSize={9} fill="#fff">{a.ciudad} · {a.registros} reg.</text>
+            </g>
+            <title>{`${a.ciudad}, ${a.pais}: ${a.registros} registros afectados (${TXT_ATAQUE[a.estado].toLowerCase()})`}</title>
           </g>
         );
       })}
