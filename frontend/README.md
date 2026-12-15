@@ -11,13 +11,13 @@ npm run build                  # tsc + vite build → dist/
 
 ## Conexión con la API
 
-Todo pasa por `src/lib/api.ts` (`fetch` + `Authorization: Bearer`). **La interfaz no contiene SDK ni credenciales de AWS**; solo habla con la API `/api/v1` descrita en `docs/API.md`.
+Todo pasa por `src/lib/api.ts` (`fetch` + `Authorization: Bearer`). **La interfaz no contiene SDK ni credenciales de AWS**; solo habla con la API `/api/v1` (rutas en `backend/src/router.ts`).
 
 | Variable | Descripción |
 | --- | --- |
 | `VITE_API_URL` | Base de la API (local: `http://localhost:8787/api/v1`; AWS: salida `ApiUrl` del stack) |
-| `VITE_AUTH_PROVIDER` | `local` (usuarios de desarrollo) o `cognito` (Hosted UI, Code + PKCE) |
-| `VITE_COGNITO_DOMAIN` | Dominio del Hosted UI (solo `cognito`) |
+| `VITE_AUTH_PROVIDER` | `local` (usuarios de desarrollo) o `cognito` (formulario propio con Cognito; alternativa Hosted UI con Code + PKCE) |
+| `VITE_COGNITO_DOMAIN` | Dominio de Cognito (región del login y Hosted UI; solo `cognito`) |
 | `VITE_COGNITO_CLIENT_ID` | Cliente público de la User Pool (solo `cognito`) |
 
 Los valores `VITE_*` quedan dentro del paquete público: nunca pongas secretos en ellos.
@@ -32,4 +32,4 @@ Dashboard · Mapa mundial (globo 3D / mapa 2D sin teselas externas) · Solicitud
 
 ## Publicación
 
-Amplify Hosting (ver `docs/DESPLIEGUE_AWS.md`). Reglas de reescritura SPA: `/<*>` → `/index.html` (404-200).
+Amplify Hosting con `scripts/publicar-frontend.ps1` (compila con las salidas de la pila y publica el zip). Reglas de reescritura SPA definidas en la plantilla. URL: https://main.d2iylwvw99kyjf.amplifyapp.com
