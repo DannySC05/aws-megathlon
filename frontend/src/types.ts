@@ -53,7 +53,7 @@ export interface Incidente {
   planes: string[];
 }
 export interface Ataque { pais: string; ciudad: string; lat: number; lon: number; estado: 'ABIERTO' | 'EN_RESCATE' | 'RESUELTO'; tipo: string; registros: number; incidentes: number[] }
-export interface Autoproteccion { contener: boolean; recuperar: boolean; revision: number; actor: string | null; ts: string | null }
+export interface Autoproteccion { contener: boolean; recuperar: boolean; umbral: number | null; ventana: number | null; revision: number; actor: string | null; ts: string | null }
 export interface Proteccion {
   autoproteccion: Autoproteccion;
   ataques: Ataque[];
