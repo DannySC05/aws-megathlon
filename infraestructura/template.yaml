@@ -201,7 +201,8 @@ Resources:
       SupportedIdentityProviders: [COGNITO]
       CallbackURLs: [!Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com/', 'http://localhost:5173/']
       LogoutURLs: [!Sub 'https://${BranchName}.${AmplifyApp.AppId}.amplifyapp.com/', 'http://localhost:5173/']
-      ExplicitAuthFlows: [ALLOW_REFRESH_TOKEN_AUTH]
+      # USER_PASSWORD_AUTH: formulario propio de la SPA (la contraseña va solo a Cognito por HTTPS).
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       PreventUserExistenceErrors: ENABLED
       AccessTokenValidity: 60
       IdTokenValidity: 60
@@ -317,6 +318,12 @@ Resources:
           Properties:
             ApiId: !Ref Api
             Path: /api/v1/dashboard/operacion
+            Method: GET
+        GetUbicaciones:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /api/v1/ubicaciones
             Method: GET
         GetMapaResumen:
           Type: HttpApi
@@ -603,6 +610,13 @@ Resources:
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan, dynamodb:ConditionCheckItem]
                 Resource: [!GetAtt TablaConfiguracion.Arn]
+              # Solo el contador de IDs APP-#### y las ubicaciones marcadas en el mapa: no puede escribir MODO ni LOTE.
+              - Effect: Allow
+                Action: [dynamodb:PutItem]
+                Resource: [!GetAtt TablaConfiguracion.Arn]
+                Condition:
+                  ForAllValues:StringEquals:
+                    dynamodb:LeadingKeys: [CONTADOR, UBICACION]
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:Query, dynamodb:Scan]
                 Resource: [!GetAtt TablaHistorial.Arn, !GetAtt TablaAprobaciones.Arn]

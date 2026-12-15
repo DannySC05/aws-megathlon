@@ -39,3 +39,6 @@ infraestructura/build/
 infraestructura/packaged.yaml
 infraestructura/salidas.json
 .aws-sam/
+
+# Documentación: solo en local (subir archivos puntuales con git add -f)
+docs/

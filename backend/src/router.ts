@@ -35,6 +35,7 @@ export const RUTAS: Ruta[] = [
   { metodo: 'POST', ruta: '/solicitudes/:id/entrega', grupo: 'operaciones', resumen: 'Avanzar la preparación/entrega al siguiente estado', roles: 'SANTA, ELFO_SUPERVISOR', handler: (c, u, r) => ops.actualizarEntrega(c, u, r.params.id, r.body) },
   { metodo: 'GET', ruta: '/modo', grupo: 'operaciones', resumen: 'Modo actual de la aplicación (NORMAL/SEGURO)', roles: TODOS, handler: (c, u) => ops.modoActual(c, u) },
   { metodo: 'GET', ruta: '/dashboard/operacion', grupo: 'operaciones', resumen: 'Indicadores operativos con fecha de observación', roles: TODOS, handler: (c, u, r) => ops.dashboardOperacion(c, u, r.query) },
+  { metodo: 'GET', ruta: '/ubicaciones', grupo: 'operaciones', resumen: 'Países y ciudades conocidas (sugerencias y ubicación en el mapa)', roles: TODOS, handler: (c, u) => ops.ubicaciones(c, u) },
   { metodo: 'GET', ruta: '/mapa/resumen', grupo: 'operaciones', resumen: 'Ciudades agrupadas con solicitudes y unidades', roles: TODOS, handler: (c, u, r) => ops.mapaResumen(c, u, r.query) },
 
   { metodo: 'GET', ruta: '/lote/resumen', grupo: 'administracion', resumen: 'Resumen de la carga inicial y su validación', roles: 'SANTA', handler: (c, u) => admin.resumenLote(c, u) },

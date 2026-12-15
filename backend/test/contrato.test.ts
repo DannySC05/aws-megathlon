@@ -86,7 +86,9 @@ describe('autenticación', () => {
     expect(autenticar({ entorno: 'aws', claims: { sub: '1', username: 'ana', token_use: 'access', 'cognito:groups': '[ELFO_OPERADOR ELFO_SUPERVISOR]' } }).rol).toBe('ELFO_SUPERVISOR');
     expect(gruposDe(['SANTA'])).toEqual(['SANTA']);
     expect(() => autenticar({ entorno: 'aws', claims: { sub: '1', token_use: 'access' } })).toThrow(/grupo/);
-    expect(() => autenticar({ entorno: 'aws', claims: { sub: '1', token_use: 'id', 'cognito:groups': ['SANTA'] } })).toThrow(/access token/);
+    const id = autenticar({ entorno: 'aws', claims: { sub: '1', email: 'santa@np.com', token_use: 'id', 'cognito:groups': ['SANTA'] } });
+    expect(id).toMatchObject({ rol: 'SANTA', usuario: 'santa@np.com' });
+    expect(() => autenticar({ entorno: 'aws', claims: { sub: '1', token_use: 'refresh', 'cognito:groups': ['SANTA'] } })).toThrow(/no válido/);
     expect(() => autenticar({ entorno: 'aws' })).toThrow();
   });
 });

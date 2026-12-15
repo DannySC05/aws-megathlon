@@ -54,7 +54,7 @@ export async function validarLote(ctx: Ctx, u: Usuario) {
     { regla: 'Manifiesto disponible en la bóveda', ok: !!manifiesto },
     { regla: `Solicitudes = ${r.total}`, ok: filas.length === r.total },
     { regla: `Unidades de regalos = ${r.unidades}`, ok: unidades === r.unidades },
-    { regla: 'Distribución por estado igual a la importada', ok: JSON.stringify(porEstado) === JSON.stringify(r.por_estado) },
+    { regla: 'Distribución por estado igual a la importada', ok: ESTADOS.every((e) => porEstado[e] === Number(r.por_estado?.[e] ?? -1)) }, // por clave: DynamoDB no conserva el orden de un mapa
     { regla: 'SHA-256 de cada fila igual al manifiesto', ok: !!manifiesto && distintos === 0 && faltan === 0, detalle: { distintos, faltan } },
     { regla: 'Captura habilitada: evidencia archivada de cada alta', ok: !!manifiesto && sinCaptura === 0, detalle: { sinCaptura } },
   ];

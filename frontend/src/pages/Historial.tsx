@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Badge, ErrorBox, Spinner, Vacio } from '../components/ui';
 import { api } from '../lib/api';
-import { campos, fechaHora, nf } from '../lib/format';
+import { campos, fechaHora, idCorto, nf, persona } from '../lib/format';
 import { useQuery } from '../lib/useQuery';
 
 interface Cambio { id: string; evento: string; tipo: string; ts: string; autorizado: boolean; actor: string; operacion_id: string; cambios: Record<string, unknown>; archivo: string; evidencia: { key: string; versionId?: string } | null }
@@ -25,9 +25,9 @@ export function Historial() {
           <table className="w-full min-w-[760px]"><thead className="border-b border-noche-700"><tr><th className="th">Fecha</th><th className="th">Registro</th><th className="th">Tipo</th><th className="th">Origen</th><th className="th">Campos</th><th className="th">Evidencia</th></tr></thead>
             <tbody>{h.data.items.map((c) => (
               <tr key={c.evento + c.ts} className="border-b border-noche-700/50">
-                <td className="td whitespace-nowrap text-xs">{fechaHora(c.ts)}</td><td className="td font-mono text-xs">{c.id}</td>
+                <td className="td whitespace-nowrap text-xs">{fechaHora(c.ts)}</td><td className="td whitespace-nowrap font-mono text-xs" title={c.id}>{idCorto(c.id)}</td>
                 <td className="td">{c.tipo === 'INSERT' ? 'Alta' : c.tipo === 'REMOVE' ? 'Eliminación' : 'Modificación'}</td>
-                <td className="td"><Badge color={c.autorizado ? 'verde' : 'rojo'}>{c.autorizado ? `Autorizado · ${c.actor}` : 'Escritura directa'}</Badge></td>
+                <td className="td"><Badge color={c.autorizado ? 'verde' : 'rojo'}>{c.autorizado ? `Autorizado · ${persona(c.actor)}` : 'Escritura directa'}</Badge></td>
                 <td className="td max-w-[220px] truncate text-xs text-slate-300">{campos(c.cambios)}</td>
                 <td className="td text-xs">{c.evidencia ? <span title={c.evidencia.key}>Archivada{c.evidencia.versionId ? ' (versión)' : ''}</span> : <span className="text-slate-500">{c.archivo}</span>}</td>
               </tr>))}</tbody></table>

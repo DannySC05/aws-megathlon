@@ -64,7 +64,7 @@ export function validarNueva(input: unknown, hoy: string): Payload {
 export function validarParche(input: unknown): Partial<Pick<Payload, (typeof CAMPOS_EDITABLES)[number]>> {
   if (!input || typeof input !== 'object') throw invalido('Cuerpo inválido.');
   const i = input as Record<string, unknown>;
-  const extra = Object.keys(i).filter((k) => !(CAMPOS_EDITABLES as readonly string[]).includes(k) && k !== 'version_esperada' && k !== 'motivo');
+  const extra = Object.keys(i).filter((k) => !(CAMPOS_EDITABLES as readonly string[]).includes(k) && k !== 'version_esperada' && k !== 'motivo' && k !== 'ubicacion');
   if (extra.length) throw invalido(`Campos no editables: ${extra.join(', ')}.`);
   const out: Record<string, unknown> = {};
   for (const c of CAMPOS_EDITABLES) if (i[c] !== undefined) out[c] = validarCampo(c, i[c]);

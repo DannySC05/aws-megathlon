@@ -1,7 +1,7 @@
 import { AppError, conflicto, invalido, noEncontrado } from '../domain/errors';
 import { exigir } from '../domain/rules';
 import type { Usuario } from '../domain/types';
-import type { Ctx, Item } from '../ports';
+import { CondFailed, type Ctx, type Item } from '../ports';
 import { estadoCaptura } from './captura';
 import { iso, obtenerSolicitud, LIMITE_PLAN } from './common';
 import { cargarReferencias, hashDe, huellaPlan, mismoAgregado, planPk, revSk, type Accion, type TipoReferencia } from './rescate-comun';
@@ -19,11 +19,14 @@ export async function listarIncidentes(ctx: Ctx, u: Usuario) {
   exigir(u.rol, 'seguridad');
   const planes = await planesPorIncidente(ctx);
   const inc = (await ctx.db.table('incidentes').scan()).filter(esIncidente);
+  // Número legible por orden de detección (#1, #2…). El ID real sigue siendo determinista para no duplicar incidentes.
+  const orden = [...inc].sort((a, b) => (a.creado_en < b.creado_en ? -1 : a.creado_en > b.creado_en ? 1 : a.pk < b.pk ? -1 : 1));
+  const numero = new Map(orden.map((i, k) => [i.pk, k + 1]));
   return inc
     .map((i) => {
       const ps = planes.get(i.pk) ?? [];
       const estado = ps.some((p) => p.estado === 'EXITO') ? 'RESUELTO' : ps.length ? 'EN_RESCATE' : 'ABIERTO';
-      return { id: i.pk, tipo: i.tipo, criticidad: i.criticidad, motivo: i.motivo, regla: i.regla, afectados: i.afectados, creado_en: i.creado_en, cobertura: i.cobertura, estado, planes: ps.map((p) => p.pk.slice(5)) };
+      return { id: i.pk, numero: numero.get(i.pk)!, tipo: i.tipo, criticidad: i.criticidad, motivo: i.motivo, regla: i.regla, afectados: i.afectados, creado_en: i.creado_en, cobertura: i.cobertura, estado, planes: ps.map((p) => p.pk.slice(5)) };
     })
     .sort((a, b) => (a.creado_en < b.creado_en ? 1 : -1));
 }
@@ -109,9 +112,26 @@ export async function crearPlan(ctx: Ctx, u: Usuario, body: any) {
   }
   if (!Array.isArray(ids) || !ids.length) throw invalido('Indica un incidente o una lista de ids.');
   if (ids.length > LIMITE_PLAN) throw invalido(`Un plan admite como máximo ${LIMITE_PLAN} registros; divide el rescate.`);
-  const planId = `PLAN-${ctx.uuid().slice(0, 8)}`;
-  const rev = await construirRevision(ctx, u, planId, 1, incidenteId, ids, tipo);
-  await ctx.db.table('planes').put(rev, [{ kind: 'absent' }]);
+  // ID legible y secuencial (PLAN-0001…): el contador sube en la misma transacción que la revisión 1.
+  const planes = ctx.db.table('planes');
+  let planId = '';
+  let rev: Item | undefined;
+  for (let intento = 0; intento < 5 && !rev; intento++) {
+    const cont = await planes.get('CONTADOR', 'PLAN');
+    const n = (Number(cont?.valor) || 0) + 1;
+    planId = `PLAN-${String(n).padStart(4, '0')}`;
+    const r = await construirRevision(ctx, u, planId, 1, incidenteId, ids, tipo);
+    try {
+      await ctx.db.transact([
+        { t: 'planes', op: 'put', item: { pk: 'CONTADOR', sk: 'PLAN', valor: n }, cond: cont ? [{ kind: 'eq', field: 'valor', value: cont.valor }] : [{ kind: 'absent' }] },
+        { t: 'planes', op: 'put', item: r, cond: [{ kind: 'absent' }] },
+      ]);
+      rev = r;
+    } catch (e) {
+      if (!(e instanceof CondFailed)) throw e;
+    }
+  }
+  if (!rev) throw conflicto('Muchos planes simultáneos; inténtalo de nuevo.', 'CONTADOR_OCUPADO');
   await ctx.db.table('planes').put({ pk: planPk(planId), sk: 'HEAD', planId, incidenteId, revisionActual: 1, estado: 'BORRADOR', referencia: rev.referencia, creado_por: u.usuario, creado_en: iso(ctx) });
   return obtenerPlan(ctx, u, planId);
 }
