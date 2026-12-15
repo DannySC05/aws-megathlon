@@ -52,3 +52,30 @@ describe('alertas de incidentes (Amazon SNS)', () => {
     expect((await planes.listarIncidentes(e.ctx, santa)).some((i) => i.criticidad === 'ALTA')).toBe(true);
   });
 });
+
+describe('regla de borrado masivo con ventana deslizante', () => {
+  it('detecta 3 borrados que cruzan el borde de un bloque de 30 s', async () => {
+    const e = await entorno();
+    // reloj de pruebas: 15:00:00Z es múltiplo de 30 s → borrar en :28, :31 y :33 cruza el borde
+    e.avanzar(28);
+    await e.borrar(['NAV-0002']);
+    e.avanzar(3);
+    await e.borrar(['NAV-0003']);
+    e.avanzar(2);
+    await e.borrar(['NAV-0004']);
+    const alta = (await planes.listarIncidentes(e.ctx, santa)).filter((i) => i.criticidad === 'ALTA');
+    expect(alta).toHaveLength(1);
+    expect(alta[0].afectados).toEqual(['NAV-0002', 'NAV-0003', 'NAV-0004']);
+    expect(e.b.enviados.filter((x) => x.criticidad === 'ALTA')).toHaveLength(1);
+  });
+
+  it('borrados separados más de 30 s no forman un incidente', async () => {
+    const e = await entorno();
+    await e.borrar(['NAV-0002']);
+    e.avanzar(20);
+    await e.borrar(['NAV-0003']);
+    e.avanzar(20);
+    await e.borrar(['NAV-0004']);
+    expect((await planes.listarIncidentes(e.ctx, santa)).some((i) => i.criticidad === 'ALTA')).toBe(false);
+  });
+});
